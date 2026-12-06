@@ -117,6 +117,13 @@ public static class GameSettings
     public static readonly Setting GrassDistance = Add(new("detail.grass_distance", "Detail", "Grass distance", 40, 400, 5, 120,
         "How far away grass and plants are drawn. Beyond ~150 m only with a wider Terrain detail range (grass grows on " +
         "the nearest terrain ring only). Heavy: test and benchmark.", "m", rebuild: true));
+    public static readonly Setting TreeModels = Add(new("detail.tree_models", "Detail", "Tree models", 0, 2, 1, 0,
+        "Which models the trees are drawn with (where trees grow does not change). Species pack: Tom's Light packs (Scots " +
+        "pine, Norway spruce, English oak, silver birch, white willow, palms, baobab-like acacias, bald cypress...), each " +
+        "brought to the height of the tree it stands in for; real heights: as tall as the real species (spruces and firs " +
+        "24-30 m). Woodland pack (build 142): the earlier pixel-sharp trees and placeholder plants. The species pack is " +
+        "lighter far away but heavier inside dense forest (D303).",
+        options: new[] { "woodland pack (build 142)", "species pack", "species pack, real heights" }));
     // ---- view distance (tiles rebuild)
     public static readonly Setting TerrainDistance = Add(new("view.terrain", "View distance", "Terrain", 0, 3, 1, 1,
         "How far the terrain reaches before the horizon fog. ~80 km is for testing (more distant tiles to build).",

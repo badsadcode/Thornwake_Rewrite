@@ -75,7 +75,7 @@ public partial class WorldStreamer : Node3D
     public long FarTreesCommitted { get; private set; }
     /// <summary>Everything visible is in place (collision may still be building: see <see cref="PendingCollision"/>).</summary>
     public bool Settled => _sampler != null && Missing == 0 && _jobs.Count == 0 && (!TreeField.Enabled || (Impostors.Ready && _field.Settled));
-    public TreeImpostors Impostors { get; } = new();
+    public TreeImpostors Impostors { get; private set; } = new();
     private TreeField _field = null!;
     public TreeField Field => _field;
     public void ResetCommitStats() => MaxCommitMs = 0;
@@ -204,7 +204,9 @@ public partial class WorldStreamer : Node3D
             if (s == GameSettings.GroundVariety) _terrain.SetShaderParameter("ground_variety", GameSettings.GroundVariety.F);
             if (s == GameSettings.GroundRelief) _terrain.SetShaderParameter("ground_relief", GameSettings.GroundRelief.F);
             if (s == GameSettings.GroundParallax) _terrain.SetShaderParameter("ground_parallax", GameSettings.GroundParallax.F);
+            if (s == GameSettings.TreeModels) ReloadTrees();
         };
+        TreeModels.Apply();
         _trees = new TreeCatalog();
         Impostors.Bake(this, _trees);
         _field = new TreeField(_trees, Impostors);
@@ -291,6 +293,23 @@ public partial class WorldStreamer : Node3D
                 if (_jobs.TryGetValue(key, out var job)) _jobs[key] = (job.Task, -1);
             }
         _field.Invalidate(minX, minZ, maxX, maxZ);
+    }
+
+    /// <summary>
+    /// Tree models changed (D303): a new tree catalogue, impostors baked anew from it and a new tree field; the tiles
+    /// rebuild with the new models (old ones stay on screen until replaced).
+    /// </summary>
+    private void ReloadTrees()
+    {
+        TreeModels.Apply();
+        _trees = new TreeCatalog();
+        Impostors = new TreeImpostors();
+        Impostors.Bake(this, _trees);
+        RemoveChild(_field); _field.QueueFree();
+        _field = new TreeField(_trees, Impostors);
+        AddChild(_field);
+        if (_sampler != null) _field.Configure(_sampler, _config, _originX, _originZ);
+        Refresh();
     }
 
     /// <summary>Move the float origin; every resident tile is repositioned (no rebuild).</summary>
@@ -659,7 +678,9 @@ public sealed class TreeCatalog
     {
         if (material is not BaseMaterial3D b) return material;
         if (Barks.TryGetValue(material, out var done)) return done;
-        var bark = new ShaderMaterial { Shader = GD.Load<Shader>("res://Game/Rewrite/TreeBark.gdshader") };
+        // (the species pack's "<species> | wood": smooth filtering, D303)
+        string shader = b.ResourceName.EndsWith("| wood") ? "res://Game/Rewrite/TreeBarkSmooth.gdshader" : "res://Game/Rewrite/TreeBark.gdshader";
+        var bark = new ShaderMaterial { Shader = GD.Load<Shader>(shader) };
         bark.SetShaderParameter("has_texture", b.AlbedoTexture != null);
         if (b.AlbedoTexture != null) bark.SetShaderParameter("albedo_tex", b.AlbedoTexture);
         bark.SetShaderParameter("tint", b.AlbedoColor);
@@ -669,7 +690,7 @@ public sealed class TreeCatalog
     private List<(Mesh, Transform3D)> Parts(int species, int lod)
     {
         if (_parts.TryGetValue((species, lod), out var parts)) return parts;
-        if (PlaceholderPlants.Has(Vegetation.Species[species]))
+        if (PlaceholderPlants.Has(Vegetation.Species[species]) && !TreeModels.Replaced(Vegetation.Species[species]))
             return _parts[(species, lod)] = PlaceholderPlants.Build(Vegetation.Species[species], lod);
         parts = new List<(Mesh, Transform3D)>();
         var tree = WoodlandAssets.Tree(Vegetation.Species[species]);

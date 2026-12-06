@@ -4816,6 +4816,31 @@ Tom: "When I dug close to the waterfall, it crashed the game. The screen went bl
 * **River currents**: a plan in `docs/WATER_REWORK_PLAN.md` (the drawn current pushing a swimming or wading player, a setting,
   over the lip into the pool); not started, Tom to agree first.
 
+## D303 — Tree models: Tom's Light species packs as an option (2026-12-06)
+Tom: "We do have some trees that might be useful ... I'm not sure how performant they would be", then "Trees first".
+`E:\AntiGrav\JustBadTEXTURES` holds six packs (Polish landscapes, taiga/tundra/islands, tree expansion, vegetation, world
+flora, jungle), each standard / Light / Varied; Light: ~1,700 / 560 / 220 triangles over three levels (the woodland pack:
+~2,800 / 2,000 / 690).
+* **Setting *Tree models***: *woodland pack (build 142)* (default), *species pack* (each slot's tree brought to the woodland
+  model's height in that slot), *species pack, real heights* (spruces and firs 24-30 m). Switches live: a new tree
+  catalogue, impostors baked anew, a new tree field (`WorldStreamer.ReloadTrees`). Where trees grow, felling, collision and
+  everything else stay the slot's own: only the model changes.
+* **27 trees** in `Assets/Trees` (17.5 MB), one per slot of `Vegetation.Species` except the dead trees (placeholders kept):
+  Scots pine (A/B), Siberian stone pine, Norway spruce, European silver fir, English oak (A/B), sessile oak, silver birch
+  (A/B), Eurasian aspen (A/B), Norway maple, Lombardy poplar, white willow, Dahurian larch, European larch B (golden, the
+  autumn slot), coconut and Canary Island date palms, Joshua and quiver trees (the cactus slots), umbrella thorn, kapok,
+  black alder (wetland), creosote bush, bald cypress (A/B). `species_map.json` maps slot → file, species, height and the
+  scale to today's height; `README.md` there.
+* Drawn smooth (`CanopySmooth.gdshader`, `TreeBarkSmooth.gdshader`: copies of the woodland shaders with smooth mipmapped
+  filtering, the leaves' vertex colours and the pack's alpha cutoff — wind, rain, impostor hand-over and the see-through
+  window round the player kept). Textures VRAM-compressed (imported headless they stayed lossless: 1024×512 leaves × 162,
+  and the GPU time doubled).
+* **Cost** (quick benchmark, Tom's settings, two runs each): forest on foot 24.7 / 29.3 fps → 13.3 / 19.3 (GPU 33-39 ms →
+  51-74); flight 29.8 / 30.6 → 36.7 / 38.8. Lighter far away, much heavier inside dense forest — likely leaf overdraw and
+  leaf shadows close up (fewer triangles, but large alpha-tested leaf cards). Not the default until that is found.
+  (A benchmark profile resets every setting to its default before each scene: `--set` does not survive `--bench-profile=high`;
+  compare with `--bench-profile=current`.)
+
 ## Planned — Biomes, later phases
 Overlays (coast, riverbank, floodplain, cliffs), local terrain features (dunes, needle spires, ravines, boulder
 fields), large features before erosion (volcanoes, mesas/canyons, glacial valleys), atmosphere, gameplay hooks,

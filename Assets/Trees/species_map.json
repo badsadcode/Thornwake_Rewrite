@@ -1,0 +1,380 @@
+{
+ "Pine_A": {
+  "file": "scots_pine_A",
+  "pack": "Polish_Landscapes_Light",
+  "species": "Scots pine",
+  "scientific": "Pinus sylvestris",
+  "variant": "A",
+  "height_m": 13.93,
+  "triangles": [
+   1712,
+   562,
+   224
+  ],
+  "today_scale": 0.8989
+ },
+ "Pine_B": {
+  "file": "scots_pine_B",
+  "pack": "Polish_Landscapes_Light",
+  "species": "Scots pine",
+  "scientific": "Pinus sylvestris",
+  "variant": "B",
+  "height_m": 15.84,
+  "triangles": [
+   1712,
+   562,
+   224
+  ],
+  "today_scale": 0.9372
+ },
+ "Pine_C": {
+  "file": "siberian_stone_pine_A",
+  "pack": "Taiga_Tundra_Islands_Light",
+  "species": "Siberian stone pine",
+  "scientific": "Pinus sibirica",
+  "variant": "A",
+  "height_m": 22.54,
+  "triangles": [
+   1712,
+   562,
+   224
+  ],
+  "today_scale": 0.475
+ },
+ "Spruce_A": {
+  "file": "norway_spruce_A",
+  "pack": "Polish_Landscapes_Light",
+  "species": "Norway spruce",
+  "scientific": "Picea abies",
+  "variant": "A",
+  "height_m": 24.06,
+  "triangles": [
+   1712,
+   562,
+   224
+  ],
+  "today_scale": 0.5542
+ },
+ "Spruce_B": {
+  "file": "european_silver_fir_A",
+  "pack": "Polish_Landscapes_Light",
+  "species": "European silver fir",
+  "scientific": "Abies alba",
+  "variant": "A",
+  "height_m": 30.0,
+  "triangles": [
+   1712,
+   562,
+   224
+  ],
+  "today_scale": 0.3838
+ },
+ "Oak_A": {
+  "file": "english_oak_A",
+  "pack": "Polish_Landscapes_Light",
+  "species": "English oak",
+  "scientific": "Quercus robur",
+  "variant": "A",
+  "height_m": 16.38,
+  "triangles": [
+   1712,
+   562,
+   224
+  ],
+  "today_scale": 0.6543
+ },
+ "Oak_B": {
+  "file": "english_oak_B",
+  "pack": "Polish_Landscapes_Light",
+  "species": "English oak",
+  "scientific": "Quercus robur",
+  "variant": "B",
+  "height_m": 15.78,
+  "triangles": [
+   1710,
+   562,
+   224
+  ],
+  "today_scale": 0.7383
+ },
+ "Oak_C": {
+  "file": "sessile_oak_A",
+  "pack": "Polish_Landscapes_Light",
+  "species": "Sessile oak",
+  "scientific": "Quercus petraea",
+  "variant": "A",
+  "height_m": 22.92,
+  "triangles": [
+   1710,
+   562,
+   224
+  ],
+  "today_scale": 0.356
+ },
+ "Birch_Green_A": {
+  "file": "silver_birch_A",
+  "pack": "Polish_Landscapes_Light",
+  "species": "Silver birch",
+  "scientific": "Betula pendula",
+  "variant": "A",
+  "height_m": 13.61,
+  "triangles": [
+   1712,
+   562,
+   224
+  ],
+  "today_scale": 0.8579
+ },
+ "Birch_Green_B": {
+  "file": "silver_birch_B",
+  "pack": "Polish_Landscapes_Light",
+  "species": "Silver birch",
+  "scientific": "Betula pendula",
+  "variant": "B",
+  "height_m": 14.53,
+  "triangles": [
+   1712,
+   562,
+   224
+  ],
+  "today_scale": 0.9098
+ },
+ "Birch_Green_C": {
+  "file": "eurasian_aspen_A",
+  "pack": "Polish_Landscapes_Light",
+  "species": "Eurasian aspen",
+  "scientific": "Populus tremula",
+  "variant": "A",
+  "height_m": 19.47,
+  "triangles": [
+   1710,
+   562,
+   224
+  ],
+  "today_scale": 0.5012
+ },
+ "Maple_Autumn_A": {
+  "file": "norway_maple_A",
+  "pack": "Polish_Landscapes_Light",
+  "species": "Norway maple",
+  "scientific": "Acer platanoides",
+  "variant": "A",
+  "height_m": 18.09,
+  "triangles": [
+   1710,
+   562,
+   224
+  ],
+  "today_scale": 0.5967
+ },
+ "Poplar_A": {
+  "file": "lombardy_poplar_A",
+  "pack": "Polish_Landscapes_Light",
+  "species": "Lombardy poplar",
+  "scientific": "Populus nigra 'Italica'",
+  "variant": "A",
+  "height_m": 22.67,
+  "triangles": [
+   1712,
+   562,
+   224
+  ],
+  "today_scale": 0.736
+ },
+ "Willow_A": {
+  "file": "white_willow_A",
+  "pack": "Polish_Landscapes_Light",
+  "species": "White willow",
+  "scientific": "Salix alba",
+  "variant": "A",
+  "height_m": 15.62,
+  "triangles": [
+   1710,
+   562,
+   224
+  ],
+  "today_scale": 0.5735
+ },
+ "Sparse_A": {
+  "file": "dahurian_larch_A",
+  "pack": "Taiga_Tundra_Islands_Light",
+  "species": "Dahurian larch",
+  "scientific": "Larix gmelinii",
+  "variant": "A",
+  "height_m": 14.17,
+  "triangles": [
+   1712,
+   562,
+   224
+  ],
+  "today_scale": 0.6161
+ },
+ "Birch_Autumn_A": {
+  "file": "european_larch_B",
+  "pack": "Polish_Landscapes_Light",
+  "species": "European larch",
+  "scientific": "Larix decidua",
+  "variant": "B",
+  "height_m": 24.11,
+  "triangles": [
+   1712,
+   562,
+   224
+  ],
+  "today_scale": 0.4915
+ },
+ "Birch_Autumn_B": {
+  "file": "eurasian_aspen_B",
+  "pack": "Polish_Landscapes_Light",
+  "species": "Eurasian aspen",
+  "scientific": "Populus tremula",
+  "variant": "B",
+  "height_m": 20.05,
+  "triangles": [
+   1710,
+   562,
+   224
+  ],
+  "today_scale": 0.5273
+ },
+ "Palm_A": {
+  "file": "coconut_palm_A",
+  "pack": "Vegetation_Pack_Light",
+  "species": "Coconut palm",
+  "scientific": "Cocos nucifera",
+  "variant": "A",
+  "height_m": 15.36,
+  "triangles": [
+   208,
+   144,
+   82
+  ],
+  "today_scale": 1.0
+ },
+ "Palm_B": {
+  "file": "canary_island_date_palm_A",
+  "pack": "Tree_Expansion_Light",
+  "species": "Canary Island date palm",
+  "scientific": "Phoenix canariensis",
+  "variant": "A",
+  "height_m": 12.28,
+  "triangles": [
+   432,
+   300,
+   174
+  ],
+  "today_scale": 1.0
+ },
+ "Cactus_A": {
+  "file": "joshua_tree_A",
+  "pack": "Vegetation_Pack_Light",
+  "species": "Joshua tree",
+  "scientific": "Yucca brevifolia",
+  "variant": "A",
+  "height_m": 6.31,
+  "triangles": [
+   1456,
+   490,
+   224
+  ],
+  "today_scale": 1.0
+ },
+ "Cactus_B": {
+  "file": "quiver_tree_A",
+  "pack": "World_Flora_Light",
+  "species": "Quiver tree",
+  "scientific": "Aloidendron dichotomum",
+  "variant": "A",
+  "height_m": 5.35,
+  "triangles": [
+   960,
+   490,
+   224
+  ],
+  "today_scale": 1.0
+ },
+ "Acacia_A": {
+  "file": "umbrella_thorn_A",
+  "pack": "Vegetation_Pack_Light",
+  "species": "Umbrella thorn",
+  "scientific": "Vachellia tortilis",
+  "variant": "A",
+  "height_m": 8.41,
+  "triangles": [
+   1710,
+   562,
+   224
+  ],
+  "today_scale": 1.0
+ },
+ "Jungle_A": {
+  "file": "kapok_A",
+  "pack": "Vegetation_Pack_Light",
+  "species": "Kapok",
+  "scientific": "Ceiba pentandra",
+  "variant": "A",
+  "height_m": 27.19,
+  "triangles": [
+   1710,
+   562,
+   224
+  ],
+  "today_scale": 1.0
+ },
+ "Cypress_A": {
+  "file": "black_alder_A",
+  "pack": "Polish_Landscapes_Light",
+  "species": "Black alder",
+  "scientific": "Alnus glutinosa",
+  "variant": "A",
+  "height_m": 16.75,
+  "triangles": [
+   1710,
+   562,
+   224
+  ],
+  "today_scale": 1.0
+ },
+ "Shrub_Dry": {
+  "file": "creosote_bush_A",
+  "pack": "Vegetation_Pack_Light",
+  "species": "Creosote bush",
+  "scientific": "Larrea tridentata",
+  "variant": "A",
+  "height_m": 1.77,
+  "triangles": [
+   768,
+   282,
+   108
+  ],
+  "today_scale": 1.0
+ },
+ "Bald_Cypress_A": {
+  "file": "bald_cypress_A",
+  "pack": "World_Flora_Light",
+  "species": "Bald cypress",
+  "scientific": "Taxodium distichum",
+  "variant": "A",
+  "height_m": 21.62,
+  "triangles": [
+   1712,
+   562,
+   224
+  ],
+  "today_scale": 1.0
+ },
+ "Bald_Cypress_B": {
+  "file": "bald_cypress_B",
+  "pack": "World_Flora_Light",
+  "species": "Bald cypress",
+  "scientific": "Taxodium distichum",
+  "variant": "B",
+  "height_m": 14.0,
+  "triangles": [
+   1712,
+   562,
+   224
+  ],
+  "today_scale": 1.0
+ }
+}

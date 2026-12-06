@@ -19,6 +19,13 @@ public static class WoodlandAssets
     /// species' own.
     /// </summary>
     public static readonly Dictionary<string,(string Prefix,int[] Levels)> TestTrees=new();
+    /// <summary>
+    /// Tree models (rewrite, D303): species → an imported model set (path prefix: prefix + "_LOD0.glb" …) drawn instead of
+    /// the woodland pack's, and its scale. Its surfaces are "&lt;species&gt; | wood" (bark) and "&lt;species&gt; | foliage", drawn
+    /// with smooth filtering and the leaves' vertex colours (CanopySmooth.gdshader). Empty: the woodland pack.
+    /// </summary>
+    public static readonly Dictionary<string,(string Prefix,float Scale)> Replacements=new();
+    private static Shader? _canopySmooth;
     private static readonly Dictionary<string,Node3D> TestTemplates=new();
     public static IEnumerable<MeshInstance3D> Meshes(Node node)
     {
@@ -29,7 +36,20 @@ public static class WoodlandAssets
     {
         string name="TREE_"+asset+(lod==0?"":"_LOD"+lod);
         Node3D root;
+        bool smooth=false;
         if(TestTrees.TryGetValue(asset,out var test))root=TestTree(test.Prefix+"_LOD"+test.Levels[lod]+".glb");
+        else if(Replacements.TryGetValue(asset,out var replaced))
+        {
+            string path=replaced.Prefix+"_LOD"+lod+".glb";
+            if(!Scenes.TryGetValue(path,out var scene))
+            {
+                scene=GD.Load<PackedScene>(path)??throw new InvalidOperationException("Missing tree model: "+path);
+                Scenes[path]=scene;
+            }
+            root=scene.Instantiate<Node3D>();
+            root.Scale=Vector3.One*replaced.Scale;
+            smooth=true;
+        }
         else
         {
             if(!Scenes.TryGetValue(name,out var scene))
@@ -47,15 +67,25 @@ public static class WoodlandAssets
             {
                 if(mesh.GetActiveMaterial(surface) is not BaseMaterial3D material)throw new InvalidOperationException("Missing tree material: "+name);
                 // Shared imported material, configured once; no per-tree material duplication.
-                material.TextureFilter=BaseMaterial3D.TextureFilterEnum.Nearest;
-                if(material.ResourceName.Contains("Bark"))Bark[asset]=material;
+                material.TextureFilter=smooth?BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps:BaseMaterial3D.TextureFilterEnum.Nearest;
+                if(material.ResourceName.Contains("Bark")||smooth&&material.ResourceName.EndsWith("| wood"))Bark[asset]=material;
                 else
                 {
                     string key=material.ResourceName;
                     if(!Foliage.TryGetValue(key,out var foliage))
                     {
-                        _canopyShader??=GD.Load<Shader>("res://Assets/Vegetation/Canopy.gdshader");
-                        foliage=new ShaderMaterial{Shader=_canopyShader,ResourceName=key};
+                        if(smooth)
+                        {
+                            // (species pack: smooth filtering, the leaves' vertex colours, the pack's alpha cutoff)
+                            _canopySmooth??=GD.Load<Shader>("res://Assets/Vegetation/CanopySmooth.gdshader");
+                            foliage=new ShaderMaterial{Shader=_canopySmooth,ResourceName=key};
+                            foliage.SetShaderParameter("alpha_cut",material.AlphaScissorThreshold);
+                        }
+                        else
+                        {
+                            _canopyShader??=GD.Load<Shader>("res://Assets/Vegetation/Canopy.gdshader");
+                            foliage=new ShaderMaterial{Shader=_canopyShader,ResourceName=key};
+                        }
                         foliage.SetShaderParameter("pixel_map",material.AlbedoTexture);
                         foliage.SetShaderParameter("tint",material.AlbedoColor);
                         Foliage[key]=foliage;
@@ -115,7 +145,7 @@ public static class WoodlandAssets
         foreach(var scene in Scenes.Values)scene.Dispose();Scenes.Clear();Bark.Clear();
         foreach(var template in TestTemplates.Values)template.Free();TestTemplates.Clear();
         foreach(var material in Foliage.Values)material.Dispose();Foliage.Clear();
-        _canopyShader?.Dispose();_canopyShader=null;
+        _canopyShader?.Dispose();_canopyShader=null;_canopySmooth?.Dispose();_canopySmooth=null;
     }
 }
 
