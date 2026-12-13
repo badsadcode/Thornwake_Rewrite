@@ -66,6 +66,7 @@ public sealed partial class TreeField : Node3D
         public Vector3 Centre;
         public List<(int Species, int Lod, int Part, float[] Buffer, int Count)> Batches = new();
         public float[]? Impostors;
+        public float[]? ShadowCards; // (D304: fine cells, a shadow card per tree)
         public int ImpostorCount;
         public long Trees;
     }
@@ -260,6 +261,17 @@ public sealed partial class TreeField : Node3D
                     }
                 }
             }
+            // D304: the 3D trees' shadows beyond the near ring from sun-facing cards (the impostor's picture, flagged as a
+            // shadow card) instead of their models — 2 triangles a tree in the shadow maps instead of hundreds.
+            if (GameSettings.FarTreeShadows.Index == 1 && trees.Count > 0)
+            {
+                data.ShadowCards = new float[trees.Count * 16];
+                for (int i = 0; i < trees.Count; i++)
+                {
+                    MultiMeshFill.Put(data.ShadowCards, i * 16, trees[i].Transform.Translated(offset));
+                    MultiMeshFill.Put(data.ShadowCards, i * 16 + 12, new Color(trees[i].Species, 1, 0, 0));
+                }
+            }
         }
         else
         {
@@ -309,7 +321,9 @@ public sealed partial class TreeField : Node3D
             {
                 // (the lighter model beyond the near ring casts its own shadow when the shadows reach that far — D279, Tom: "the
                 // shadow distance ... for the trees ... is still really low": only the near ring, 110 m, cast any)
-                mmi.CastShadow = shadows && GameSettings.ShadowDistance.Index > 0 ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
+                // (D304: by the setting from its model, as build 142; from a sun-facing card, added below; or not at all)
+                mmi.CastShadow = shadows && GameSettings.ShadowDistance.Index > 0 && GameSettings.FarTreeShadows.Index == 0
+                    ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
                 if (data.Near) mmi.VisibilityRangeBegin = Math.Max(0, NearRange - LodBand - lodPad);
                 mmi.VisibilityRangeEnd = DetailRange + Fade + diagonal; // beyond: impostors (the shader fades the edge)
                 if (data.Near && shadows && !detailedShadows)
@@ -330,6 +344,19 @@ public sealed partial class TreeField : Node3D
                 }
             }
             node.AddChild(mmi);
+        }
+        if (data.ShadowCards != null && shadows && GameSettings.ShadowDistance.Index > 0)
+        {
+            var cards = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = _impostors.Quad };
+            cards.InstanceCount = data.ShadowCards.Length / 16;
+            cards.Buffer = data.ShadowCards;
+            node.AddChild(new MultiMeshInstance3D
+            {
+                Multimesh = cards, MaterialOverride = _impostors.Material, CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly,
+                Layers = RenderLayers.TreesFar,
+                // (a near cell: from where the near trees' own shadow ends — detailed, or the simplified twin's range)
+                VisibilityRangeBegin = data.Near ? NearRange + LodBand : 0, VisibilityRangeEnd = DetailRange + Fade + diagonal,
+            });
         }
         if (data.Impostors != null && data.ImpostorCount > 0)
         {

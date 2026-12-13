@@ -30,6 +30,8 @@ varying float view_angle0;
 varying float view_angle1;
 varying float top_rotation;
 varying float yaw;
+// 1: a shadow card of a 3D tree (D304): drawn in the shadow pass only, inside the 3D trees' range (no hand-over fades).
+varying flat float shadow_card;
 
 void vertex() {
 	vec3 origin = MODEL_MATRIX[3].xyz;
@@ -37,6 +39,7 @@ void vertex() {
 	float scale = length(axis_x);
 	yaw = atan(-axis_x.z, axis_x.x);
 	int species = int(INSTANCE_CUSTOM.r + 0.5);
+	shadow_card = INSTANCE_CUSTOM.g;
 	vec4 sz = species_size[species];
 	float size = sz.x * scale;
 	vec3 to_camera = CAMERA_POSITION_WORLD - origin;
@@ -81,7 +84,7 @@ vec3 side_normal(vec4 encoded, float a) {
 }
 
 void fragment() {
-	if (tree_fade_in(card_world, FRAGCOORD.xy, tree_ranges.x) || tree_fade_out(card_world, FRAGCOORD.xy, tree_ranges.y)) discard;
+	if (shadow_card < 0.5 && (tree_fade_in(card_world, FRAGCOORD.xy, tree_ranges.x) || tree_fade_out(card_world, FRAGCOORD.xy, tree_ranges.y))) discard;
 	vec2 uv = UV;
 	vec4 a0 = texture(albedo_frames, vec3(uv, float(layer0)));
 	vec4 a1 = texture(albedo_frames, vec3(uv, float(layer1)));

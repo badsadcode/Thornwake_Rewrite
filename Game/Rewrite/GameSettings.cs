@@ -162,6 +162,12 @@ public static class GameSettings
         "With tree impostors on: simplified = near trees cast their shadow from the lighter model of the same tree (looks the " +
         "same in the shadow, about a third of the cost); detailed = from the full model (build 42).",
         options: new[] { "simplified", "detailed (build 42)" }, rebuild: true));
+    public static readonly Setting FarTreeShadows = Add(new("fx.far_tree_shadows", "Lighting and effects", "Mid-distance tree shadows", 0, 2, 1, 1,
+        "How the 3D trees beyond the near ring cast their shadows (when the shadow distance reaches them). Sun-facing cards: " +
+        "each tree's shadow comes from a flat picture of it turned to the sun (2 triangles instead of the model's hundreds; " +
+        "the same silhouette, as the most distant trees do). Full models (build 142): from the tree's own lighter model, " +
+        "the costliest part of the shadows in forest. Off: only near trees cast shadows.",
+        options: new[] { "full models (build 142)", "sun-facing cards", "off" }, rebuild: true));
     public static readonly Setting PlantShadows = Add(new("fx.plant_shadows", "Lighting and effects", "Grass and plant shadows", 0, 1, 1, 0,
         "Grass, flowers, reeds and shore plants cast shadows (cut out by their sprites, swaying with them). Off: as in " +
         "build 32. Costly with dense grass: benchmark it.", options: new[] { "off", "on" }, rebuild: true));

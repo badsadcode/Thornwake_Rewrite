@@ -8,6 +8,10 @@ Written for the next conversation (the previous one ran out of context). Everyth
   place on any NaN); the falling water no longer shows through the river above the lip; *Falling water's body → with depth*
   (a back sheet joined at the sides, spray along the sides and the lip). River currents pushing the player: a plan in
   `docs/WATER_REWORK_PLAN.md`, waiting for Tom. Tom: rivers first, then where kinds meet, lakes, the sea.
+* **Since build 142** (on `main`): *Tree models* setting (D303: Tom's Light species packs in `Assets/Trees`, woodland pack
+  still the default — lighter far away, much heavier inside dense forest, cause not found yet); performance measured and
+  *Mid-distance tree shadows → sun-facing cards* (D304, +2.5 fps in forest). Surveyed for later: BadCharacters, BadZoo, BadGun
+  (file sources) and the river game's shader ideas (smoothed current, living ripples, wet rocks, foam relief, vertex waves).
 * Build 141 (v0.9.141, return point `0e042bf`, `dist/Preview-141`): Tom's build 140 dumps (112735–112829)
   fixed by terrain revision 44 (D301): no river water left on a fall's slope, the river level to the lip within its width with
   rock banks beyond, a pool keeps its water under a lake above the lip; falling water as wide as the water at the lip. Checked

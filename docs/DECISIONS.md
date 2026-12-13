@@ -4841,6 +4841,23 @@ flora, jungle), each standard / Light / Varied; Light: ~1,700 / 560 / 220 triang
   (A benchmark profile resets every setting to its default before each scene: `--set` does not survive `--bench-profile=high`;
   compare with `--bench-profile=current`.)
 
+## D304 — Performance: what things cost, mid-distance tree shadows from sun-facing cards (2026-12-13)
+Tom: "how you would improve the performance in this game?" Measured first (standard suite's switch-off pass, forest scene,
+Tom's settings, woodland trees; frame 32.2 ms, GPU 31.5): all vegetation and objects 12.8 ms; all 3D trees 9.2 (the far ring,
+LOD2, alone 6.4); all shadows 8.5 (tree shadows alone 6.4); volumetric clouds 7.6 (cloud quality 3, resolution 2); grass
+and plants 2.3; impostors 2.2; every other effect (SSR, water reflections, SSAO, SSIL, fog, shafts, AA) under 1 ms each;
+rocks 0.7. The GPU is the limit (game code ~1 ms, CPU render 6 ms).
+* **Mid-distance tree shadows** (setting, *Lighting and effects*): since D279 every 3D tree beyond the near ring cast its
+  shadow from its lighter model (70 thousand trees, 20 million triangles into the shadow maps on Tom's settings). *Sun-facing
+  cards* (default): a shadow-only card per tree, the impostor's picture turned to the sun as the distant impostors' shadows
+  are (D279) — 2 triangles a tree; flagged in the instance's custom data so the impostor's hand-over fades do not hide it
+  inside the 3D range. *Full models (build 142)* keeps the old; *off*: only near trees cast shadows.
+* Measured (quick suite, Tom's settings, two runs each): forest 30.8-31.1 fps → 33.5-33.6 (GPU 31.7 → 29.1 ms); flight
+  38.9-39.2 → 41.2-41.5; off: 34.8 / 43.9. The cards take about two thirds of what switching those shadows off would.
+* Next by the measurement: the far ring's trees themselves (6.4 ms: batches, hand-over to impostors sooner), the near trees'
+  shadows, a cheaper cloud option beside today's (Tom's cloud quality stays selectable), spreading ground collision builds
+  (1 % lows).
+
 ## Planned — Biomes, later phases
 Overlays (coast, riverbank, floodplain, cliffs), local terrain features (dunes, needle spires, ravines, boulder
 fields), large features before erosion (volcanoes, mesas/canyons, glacial valleys), atmosphere, gameplay hooks,
