@@ -4872,6 +4872,22 @@ nothing measurable; the clouds in front of the land ~1 ms (v1, sky only); flat c
 * Measured (quick suite, Tom's settings, A-B-A-B): forest 33.4-33.8 fps → 37.8-37.9 (GPU 29.1 → 25.8 ms); flight
   40.8-41.9 → 45.4-45.5. Look (paired capture, broken cumulus at 11:00): the same shapes, wisps a little softer, no blocks.
 
+## D306 — Near-tree shadows from cards beyond 90 m: tried, dropped; Godot 4.8 noted (2026-12-13)
+Tom: "The worst issue ... is that when I'm on the ground in a dense forest, I get around 30 FPS." Draft (never committed; a
+setting *Near tree shadows → models close by, cards beyond*): a near cell's shadow twin (the lighter model, shadow only) to
+90 m instead of the full-detail range + band (160 m on Tom's settings), the sun-facing cards of D304 beyond.
+* Look: on foot at 08:30 and from 35 m up, no visible difference.
+* Measured (forest scene, Tom's settings, A-B-A-B): 34.4 / 33.9 fps without, 33.9 / 33.7 with — nothing. The near trees'
+  shadow cost is in the cells right round the player (their trees fill the shadow maps), not in the 90-160 m band.
+  **Dropped**: no gain, so no setting.
+* Where the forest scene stands on Tom's settings (woodland trees): 31 fps before D304, 34 with the far trees' shadow cards,
+  38.1 with *Clouds in the sky → quarter resolution* too (GPU 25.8 ms). Tom's saved *Tree models* is the species pack
+  (13-19 fps on foot in dense forest, D303): the first thing to check when he sees ~30 fps or less.
+* **Godot 4.8** (released 2026-12-10; Tom has the .NET build in `F:\Godot4.8`): experimental mip-level texture streaming (VRAM,
+  not frame time), screen-space contact shadows for directional lights in Forward+, multi-bounce AO, much faster removal of
+  many nodes (may help streaming hitches), C# on .NET 10 (SDK 10.0.405 is installed; the project targets net8.0 and
+  Godot.NET.Sdk 4.7.2). Not tried. An upgrade is its own task: on a copy, benchmark before/after, 4.7.2 kept as the return point.
+
 ## Planned — Biomes, later phases
 Overlays (coast, riverbank, floodplain, cliffs), local terrain features (dunes, needle spires, ravines, boulder
 fields), large features before erosion (volcanoes, mesas/canyons, glacial valleys), atmosphere, gameplay hooks,
