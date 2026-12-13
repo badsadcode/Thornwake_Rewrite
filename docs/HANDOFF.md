@@ -10,7 +10,8 @@ Written for the next conversation (the previous one ran out of context). Everyth
   `docs/WATER_REWORK_PLAN.md`, waiting for Tom. Tom: rivers first, then where kinds meet, lakes, the sea.
 * **Since build 142** (on `main`): *Tree models* setting (D303: Tom's Light species packs in `Assets/Trees`, woodland pack
   still the default — lighter far away, much heavier inside dense forest, cause not found yet); performance measured and
-  *Mid-distance tree shadows → sun-facing cards* (D304, +2.5 fps in forest). Surveyed for later: BadCharacters, BadZoo, BadGun
+  *Mid-distance tree shadows → sun-facing cards* (D304, +2.5 fps in forest). *Clouds in the sky → quarter resolution* (D305,
+  an option, +4 fps; default half as before). Surveyed for later: BadCharacters, BadZoo, BadGun
   (file sources) and the river game's shader ideas (smoothed current, living ripples, wet rocks, foam relief, vertex waves).
 * Build 141 (v0.9.141, return point `0e042bf`, `dist/Preview-141`): Tom's build 140 dumps (112735–112829)
   fixed by terrain revision 44 (D301): no river water left on a fall's slope, the river level to the lip within its width with

@@ -37,14 +37,18 @@ void sky() {
 	float mu = dot(dir, sun_dir);
 	float coverage = cloud_state.z, storm = cloud_state.w;
 
-	if (AT_HALF_RES_PASS) {
+	// D305: the sky's cloud volume at half resolution (as before) or, by the setting, at quarter resolution — the two
+	// low-resolution passes swap their jobs (the other one carries the fog's measured transmittance).
+	bool volume_pass = cloud_sky_quarter == 1 ? AT_QUARTER_RES_PASS : AT_HALF_RES_PASS;
+	bool fog_pass = cloud_sky_quarter == 1 ? AT_HALF_RES_PASS : AT_QUARTER_RES_PASS;
+	if (volume_pass) {
 		// Only the volumetric deck is drawn here (premultiplied colour + opacity), composited in the full pass.
 		COLOR = vec3(0.0); ALPHA = 0.0;
 		if (quality == 2) { vec4 v = volumetric(dir, sun_dir, sun_col, day, mu, coverage, storm); COLOR = v.rgb; ALPHA = v.a; }
 		// v2: the same volume from any height; nearer than the scene it is drawn by CloudsNear.gdshader.
 		if (quality == 3 && clouds_one_pass_k() < 0.999) { vec4 v = volumetric_v2(dir, 1e9, cloud_jitter(FRAGCOORD.xy, cloud_more.z), 150, sun_dir, sun_col, day, mu, coverage, storm); COLOR = v.rgb; ALPHA = v.a; }
 		if (cloud_look == 1 && !AT_CUBEMAP_PASS) COLOR *= FOG_UNDO_K;
-	} else if (AT_QUARTER_RES_PASS) {
+	} else if (fog_pass) {
 		// The fog's own transmittance A, measured (cloud look reference; see FOG_UNDO_K).
 		COLOR = vec3(cloud_look == 1 && !AT_CUBEMAP_PASS ? FOG_UNDO_K : 0.0); ALPHA = 1.0;
 	} else {
@@ -144,8 +148,9 @@ void sky() {
 				disc *= 1.0 - far.a;
 				clear *= 1.0 - far.a;
 				far = vec4(0.0);
-				vec4 v = HALF_RES_COLOR;
-				if (cloud_look == 1) v.rgb /= max(QUARTER_RES_COLOR.rgb, vec3(1.0)); // fogged once, not twice (FOG_UNDO_K)
+				vec4 v = cloud_sky_quarter == 1 ? QUARTER_RES_COLOR : HALF_RES_COLOR;
+				vec3 fog_k = cloud_sky_quarter == 1 ? HALF_RES_COLOR.rgb : QUARTER_RES_COLOR.rgb;
+				if (cloud_look == 1) v.rgb /= max(fog_k, vec3(1.0)); // fogged once, not twice (FOG_UNDO_K)
 				if (cloud_look == 1 && up < 0.0) v = vec4(0.0); // (below the horizon CloudsNear draws them, over the far sea too)
 				if (split_test >= 1 && quality == 3 && (split_test == 4 || SCREEN_UV.x < 0.5)) v = vec4(0.0); // (4: CloudsNear draws all clouds)
 				v *= 1.0 - clouds_one_pass_k(); // (D176/D179: in the layer CloudsNear draws them, faded in over height)
@@ -243,6 +248,6 @@ void sky() {
 		// Probe (--cloud-split-test=2): the sun as the sky sees it in a strip at the top (right half; CloudsNear the left).
 		if (split_test == 2 && SCREEN_UV.y < 0.12) COLOR = SCREEN_UV.y < 0.06 ? sun_col * 0.2 : sun_dir * 0.5 + 0.5;
 		// Probe (--cloud-split-test=3): the clouds' opacity as grey (right half: this pass; left: CloudsNear).
-		if (split_test == 3 && SCREEN_UV.x >= 0.5 && quality == 3) COLOR = vec3(HALF_RES_COLOR.a);
+		if (split_test == 3 && SCREEN_UV.x >= 0.5 && quality == 3) COLOR = vec3(cloud_sky_quarter == 1 ? QUARTER_RES_COLOR.a : HALF_RES_COLOR.a);
 	}
 }

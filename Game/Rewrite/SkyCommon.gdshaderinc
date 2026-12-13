@@ -399,6 +399,7 @@ uniform int cloud_blend = 1;
 // bright tops, flat blue-grey bases, crisp cauliflower edges, wind streaks only in strong wind). Here the shape and the
 // light; the sky's double fog is undone in Sky.gdshader (FOG_UNDO_K).
 uniform int cloud_look = 0;
+uniform int cloud_sky_quarter = 0; // 1: the sky's cloud volume in the quarter-resolution pass (Sky.gdshader, D305)
 // How streaked by the wind (0 calm … 1 stretched): build 53 from ~4 m/s (wind.y = speed / 8), so a Wind strength above 1
 // streaked every cloud; reference only from ~12 m/s (a strong breeze) to full at ~20 m/s.
 // Cloud caps (setting): 0 = build 54; 1 = dense — the cloud mountains catch is up to 3.5× denser, so a cap hides the

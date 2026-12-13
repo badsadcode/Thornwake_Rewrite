@@ -4858,6 +4858,20 @@ rocks 0.7. The GPU is the limit (game code ~1 ms, CPU render 6 ms).
   shadows, a cheaper cloud option beside today's (Tom's cloud quality stays selectable), spreading ground collision builds
   (1 % lows).
 
+## D305 — Clouds in the sky at quarter resolution, as an option; what Tom's cloud options cost (2026-12-13)
+Tom: "Yes, clouds" (D304: volumetric clouds 7.6 ms in the forest scene). Tom is already on *Cloud quality level → Low*
+(D196), and a cheaper march was dropped for its grain (D175), so first what his options cost (forest scene, his settings,
+baseline 28.6-29.5 ms GPU): *Cloud shading → smooth* 2.5 ms; fine detail, grain smoothing, mountains shading the clouds:
+nothing measurable; the clouds in front of the land ~1 ms (v1, sky only); flat clouds −7.5 ms. So ~6 ms is the sky's volume.
+* **Mid-distance 3D trees** (asked first): 3D trees to 400 m instead of 800 m gains only 1.2 ms in the forest (34.0 → 35.5
+  fps; flight 41.2 → 44.7) — most of D304's 6.4 ms was their shadows. No change; the knob is *Detailed trees*.
+* **Setting *Clouds in the sky*** (`sky.cloud_sky_res`): *half resolution (build 142)* (default: Tom's cloud look stays
+  as it is) or *quarter resolution*. Godot's sky has a half- and a quarter-resolution pass; the volume was in the half
+  pass and the quarter pass carried the fog's measured transmittance (FOG_UNDO_K) — by the setting the two swap
+  (`Sky.gdshader`, uniform `cloud_sky_quarter` in `SkyCommon.gdshaderinc`). Clouds in front of the land (CloudsNear) unchanged.
+* Measured (quick suite, Tom's settings, A-B-A-B): forest 33.4-33.8 fps → 37.8-37.9 (GPU 29.1 → 25.8 ms); flight
+  40.8-41.9 → 45.4-45.5. Look (paired capture, broken cumulus at 11:00): the same shapes, wisps a little softer, no blocks.
+
 ## Planned — Biomes, later phases
 Overlays (coast, riverbank, floodplain, cliffs), local terrain features (dunes, needle spires, ravines, boulder
 fields), large features before erosion (volcanoes, mesas/canyons, glacial valleys), atmosphere, gameplay hooks,

@@ -603,6 +603,7 @@ public partial class Atmosphere : Node3D
         SkyParam("quality", GameSettings.CloudQuality.Index);
         SkyParam("cloud_blend", GameSettings.CloudBlend.Index);
         SkyParam("cloud_look", GameSettings.CloudLook.Index);
+        SkyParam("cloud_sky_quarter", GameSettings.CloudSkyRes.Index);
         SkyParam("cloud_caps", GameSettings.CloudCaps.Index);
         SkyParam("cloud_shape", GameSettings.CloudShape.Index);
         SkyParam("terrain_shade", GameSettings.CloudTerrainShadow.Index);

@@ -499,6 +499,11 @@ public static class GameSettings
         "Volumetric v2 clouds (D196). High: as before. Medium and Low: the fine billow detail only nearer to you and fewer, " +
         "longer steps through the clouds — for more frame rate on slower PCs, a little softer far away.",
         options: new[] { "High", "Medium", "Low" }));
+    public static readonly Setting CloudSkyRes = Add(new("sky.cloud_sky_res", "Sky", "Clouds in the sky", 0, 1, 1, 0,
+        "Volumetric clouds: the resolution the clouds in the sky are drawn at. Half (build 142): as before. Quarter: a " +
+        "quarter of the pixels — a good deal faster (the clouds in the sky are the costliest effect in most views), with " +
+        "softer cloud edges. Clouds in front of the land are not affected.",
+        options: new[] { "half resolution (build 142)", "quarter resolution (faster, softer)" }));
     public static readonly Setting CloudLayers = Add(new("sky.cloud_layers", "Sky", "Cloud layers", 0, 1, 1, 0,
         "Draft (D187). Layered: high cirrus in fair weather too, thicker as a front comes, and a middle grey sheet that " +
         "spreads over the sky before a front, the sun dimmed behind it. Build 97: cirrus only with more cloud, no sheet.",
