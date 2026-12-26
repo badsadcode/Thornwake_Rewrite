@@ -14,6 +14,8 @@ uniform vec4 species_size[32];
 uniform int views = 8;
 // Matched by eye to the 3D trees (impostors have no self-shadowing inside the crown).
 uniform float shade = 0.86;
+uniform bool vary = false; // the plant library: each tree its own shade, as its model (TreeFade.gdshaderinc)
+varying flat vec3 variation;
 global uniform float leaf_translucency;
 global uniform vec4 sun_glow;
 global uniform vec3 sun_dir_world;
@@ -37,6 +39,7 @@ void vertex() {
 	vec3 origin = MODEL_MATRIX[3].xyz;
 	vec3 axis_x = MODEL_MATRIX[0].xyz;
 	float scale = length(axis_x);
+	variation = vary ? tree_variation(axis_x) : vec3(1.0);
 	yaw = atan(-axis_x.z, axis_x.x);
 	int species = int(INSTANCE_CUSTOM.r + 0.5);
 	shadow_card = INSTANCE_CUSTOM.g;
@@ -61,6 +64,8 @@ void vertex() {
 	view_angle1 = float(v1) * 6.2831853 / float(views) + yaw;
 	top_rotation = phi - yaw;
 	steep = smoothstep(0.62, 0.9, view_dir.y);
+	// A shadow card that starts at a distance of its own (PlantField): nearer, the tree's shadow model casts.
+	if (shadow_card > 0.5 && INSTANCE_CUSTOM.b > 0.0 && distance(origin, tree_camera.xyz) < INSTANCE_CUSTOM.b || scale < 0.0001) size = 0.0;
 	// Upright around the vertical axis; facing the camera fully when seen from above.
 	vec3 right = normalize(vec3(to_camera.z, 0.0, -to_camera.x) + vec3(1e-4, 0.0, 0.0));
 	vec3 up = normalize(mix(vec3(0.0, 1.0, 0.0), cross(view_dir, right), steep));
@@ -110,7 +115,7 @@ void fragment() {
 	float lod = textureQueryLod(albedo_frames, uv).y;
 	ALPHA = clamp(albedo.a * (1.0 + lod * 0.45), 0.0, 1.0);
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
-	vec3 colour = albedo.rgb * shade;
+	vec3 colour = albedo.rgb * shade * variation;
 	ALBEDO = colour;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_world, 0.0)).xyz);
 	ROUGHNESS = 0.93;

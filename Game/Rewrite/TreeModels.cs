@@ -22,7 +22,7 @@ public static class TreeModels
     {
         WoodlandAssets.Replacements.Clear();
         int mode = GameSettings.TreeModels.Index;
-        if (mode == 0) return;
+        if (mode is 0 or 3) return; // (3: the plant library, PlantLibrary.cs)
         foreach (var (slot, (file, today)) in Map())
             WoodlandAssets.Replacements[slot] = (Folder + file, mode == 1 ? today : 1f);
     }

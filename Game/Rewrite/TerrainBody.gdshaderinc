@@ -72,6 +72,8 @@ float vnoise(vec2 p) {
 	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 
+#include "res://Game/Rewrite/GroundSaltTimber.gdshaderinc"
+
 // Molten lava (terrain revision 31, D250; LavaMap.cs): r = molten, g = crusted, around the nearest active volcano.
 global uniform sampler2D lava_map : filter_linear, repeat_disable;
 global uniform vec4 lava_frame; // xy: the map's centre in scene coordinates, z: size (m), w: 1 when there is lava to draw
@@ -161,7 +163,7 @@ void fragment() {
 		}
 	}
 	float n1 = vnoise(p * 0.012), n2 = vnoise(p * 0.21), n3 = vnoise(p * 1.7);
-	bool noor = ground_style == 1;
+	bool noor = ground_style == 1, salt = ground_style == 2;
 	float dist = length(VERTEX);
 	float g_near = 1.0 - smoothstep(50.0, 200.0, dist);   // Noor's materials up close, the usual colours far away
 	float g_detail = 1.0 - smoothstep(150.0, 600.0, dist); // pattern over the biome colours (mipmaps average it anyway)
@@ -209,12 +211,33 @@ void fragment() {
 	// (wind_waves: the setting Wind waves on grass, 1 = build 86; Tom read the bands sweeping over a meadow as moving fog)
 	if (wind_sim()) grass *= 1.0 + vec3(0.075, 0.07, 0.035) * wind_waves * wind_gust_global(p) * min(1.0, wind_field.y) * smoothstep(0.1, 0.6, cover) * (1.0 - bare);
 	vec3 woods = biome_a.rgb * vec3(0.70, 0.71, 0.69);                                     // forest floor / far canopy
+	StLayer st_g, st_l, st_s;
+	vec4 st_face = vec4(0.0, 0.0, 0.95, 1.0); // slope xy, roughness, cavity of the ground that shows
+	if (salt) {
+		float far = smoothstep(15.0, 160.0, dist);
+		st_g = st_ground(ST_GRASS, p, far); st_l = st_ground(ST_LITTER, p, far); st_s = st_ground(ST_GRAVEL, p, far);
+		// Green country takes the meadow's own colours, light and dark as the biome has them; the rest keeps its own.
+		float lush = clamp(biome_b.a, 0.0, 1.0) * smoothstep(-0.02, 0.07, grass.g - grass.r);
+		float light = clamp(dot(grass, vec3(0.3, 0.59, 0.11)) / 0.38, 0.6, 1.4);
+		vec3 meadow = ST_MEAN[ST_GRASS] * mix(vec3(0.86, 0.99, 0.85), vec3(1.13, 1.05, 0.86), smoothstep(0.3, 0.7, n1 * 0.65 + n2 * 0.35)) * mix(1.0, light, 0.5);
+		vec3 dry_ground = grass * mix(vec3(1.0), st_s.detail, 0.8);
+		grass = mix(grass, meadow, 0.8 * lush) * st_g.detail;
+		float barren = st_over(1.0 - smoothstep(0.12, 0.6, biome_b.a + (n2 - 0.5) * 0.3), st_s.height, st_g.height);
+		grass = mix(grass, dry_ground, barren);
+		st_face = mix(st_g.surface, st_s.surface, barren);
+		woods = mix(woods, ST_MEAN[ST_LITTER], 0.65 * clamp(biome_b.a, 0.0, 1.0)) * st_l.detail;
+	}
 	if (noor) {
 		grass *= mix(vec3(1.0), gdetail(G_GRASS, p), 0.85 * g_detail * (1.0 - bare)); // (bare patches have their own)
 		// Forest floor: Noor's leaf litter, a little of the biome's colour kept.
 		woods = mix(woods, gtex(G_FOREST, p) * mix(vec3(1.0), woods / max(ground_mean[G_FOREST], vec3(0.02)), 0.35), 0.9 * g_near);
 	}
-	vec3 c = mix(grass, woods, smoothstep(0.15, 0.75, forest) * 0.85);
+	float to_woods = smoothstep(0.15, 0.75, forest) * 0.85;
+	if (salt) {
+		to_woods = st_over(smoothstep(0.2, 0.85, forest + (n3 - 0.5) * 0.35), st_l.height, st_g.height);
+		st_face = mix(st_face, st_l.surface, to_woods);
+	}
+	vec3 c = mix(grass, woods, to_woods);
 	c = mix(c, vec3(0.470, 0.460, 0.350), smoothstep(1300.0, 2300.0, h) * 0.65 * min(1.0, biome_b.a)); // alpine meadow (where plants grow)
 	vec3 rock = mix(biome_d.rgb, biome_d.rgb * vec3(1.2, 1.18, 1.2), n2);                   // valley 77766a (biome rock)
 	float rock_relief = 0.0; // brightness of the rock texture around 1: stones show first at the rock's ragged edge
@@ -236,6 +259,24 @@ void fragment() {
 		rock_relief = dot(side, vec3(0.333)) - 1.0;
 		rock = biome_d.rgb * side * (0.9 + 0.2 * vnoise(vec2(p.x + p.y, h) * 0.05));
 	}
+	float st_rough = 0.0, st_cavity = 1.0; vec3 st_bump = vec3(0.0);
+	if (salt) {
+		// Only where some rock can show: six reads of the rock layer.
+		if (slope > 0.12 || biome_c.a > 0.01 || UV2.y < 0.0) {
+			vec3 rw = pow(abs(world_normal), vec3(4.0));
+			rw /= rw.x + rw.y + rw.z;
+			vec3 at = vec3(p.x, h, p.y);
+			float wide = 0.4 + 0.4 * smoothstep(15.0, 160.0, dist);
+			StLayer rx = st_mix(st_sample(ST_ROCK, at.zy / 7.5), st_sample(ST_ROCK, at.zy / 41.0), wide);
+			StLayer ry = st_mix(st_sample(ST_ROCK, at.xz / 7.5), st_sample(ST_ROCK, at.xz / 41.0), wide);
+			StLayer rz = st_mix(st_sample(ST_ROCK, at.xy / 7.5), st_sample(ST_ROCK, at.xy / 41.0), wide);
+			rock = mix(biome_d.rgb, ST_MEAN[ST_ROCK], 0.35) * (rx.detail * rw.x + ry.detail * rw.y + rz.detail * rw.z) * (0.9 + 0.25 * n1);
+			rock_relief = (rx.height * rw.x + ry.height * rw.y + rz.height * rw.z - 0.6) * 1.5;
+			st_rough = rx.surface.z * rw.x + ry.surface.z * rw.y + rz.surface.z * rw.z;
+			st_cavity = rx.surface.w * rw.x + ry.surface.w * rw.y + rz.surface.w * rw.z;
+			st_bump = vec3(0.0, rx.surface.y, rx.surface.x) * rw.x + vec3(ry.surface.x, 0.0, ry.surface.y) * rw.y + vec3(rz.surface.xy, 0.0) * rw.z;
+		}
+	}
 	// Noor: rocky ground on gentle slopes uses Noor's cobbled rock in the biome's rock colour; cliffs keep theirs.
 	if (noor) rock = mix(rock, gtex(G_ROCK, p) * biome_d.rgb / max(dot(ground_mean[G_ROCK], vec3(0.333)), 0.02),
 		(1.0 - smoothstep(0.3, 0.5, slope)) * 0.85 * g_near);
@@ -246,6 +287,8 @@ void fragment() {
 	float rocky = smoothstep(0.30, 0.52, slope + (n2 - 0.5) * 0.10 + mountain * 0.06 + exposure * 0.32
 		+ rock_relief * 0.16 + (vnoise(p * 0.27 + 4.1) - 0.5) * 0.12);
 	c = mix(c, rock, rocky);
+	vec3 st_normal = vec3(st_face.x, 0.0, st_face.y); // offsets along the world's axes
+	if (salt) { st_normal = mix(st_normal, st_bump, rocky); st_face.z = mix(st_face.z, st_rough, rocky); st_face.w = mix(st_face.w, st_cavity, rocky); }
 	// Noor: scree on the steeper slopes of mountains, below the bare rock.
 	if (noor) c = mix(c, gtex(G_SCREE, p) * biome_d.rgb / max(dot(ground_mean[G_SCREE], vec3(0.333)), 0.02),
 		smoothstep(0.2, 0.5, mountain) * smoothstep(0.18, 0.28, slope + (n2 - 0.5) * 0.12) * (1.0 - smoothstep(0.34, 0.46, slope)) * 0.8 * g_near);
@@ -261,10 +304,12 @@ void fragment() {
 	c = mix(c, c * vec3(0.72, 0.7, 0.62), biome_d.a * smoothstep(0.3, 0.7, n2 + 0.2));
 	vec3 sand = mix(vec3(0.800, 0.725, 0.520), vec3(0.700, 0.640, 0.470), n2);             // valley cbb984
 	if (noor) sand *= mix(vec3(1.0), gdetail(G_SAND, p), 0.9 * g_detail);
+	if (salt) sand *= mix(vec3(1.0), st_s.detail, 0.9);
 	c = mix(c, sand, smoothstep(0.3, 0.65, wet + (n2 - 0.5) * 0.25) * (1.0 - smoothstep(0.25, 0.5, slope)));
 	vec3 bed = mix(vec3(0.360, 0.340, 0.260), vec3(0.450, 0.420, 0.330), n2);              // gravel and silt under water
 	// Noor: sea floor below sea level, river and lake beds above it.
 	if (noor) bed = mix(bed, mix(gtex(G_RIVER_BED, p), gtex(G_SEA_BED, p), smoothstep(-0.2, -1.5, h)), 0.9 * g_near);
+	if (salt) bed *= st_s.detail;
 	// River and lake banks (not sea beaches): from the waterline to ~0.5 m above it (wide where the river has a low
 	// beach), in patches of dark mud,
 	// pale sand or gravel, and plain damp grass, varying along the shore every few tens of metres.
@@ -285,6 +330,11 @@ void fragment() {
 		shore_sand *= mix(vec3(1.0), gdetail(G_SAND, p), 0.8 * g_detail);
 		moss = mix(moss, gtex(G_MOSS, p) * 0.85, g_near);
 	}
+	if (salt) {
+		gravel = ST_MEAN[ST_GRAVEL] * st_s.detail * 0.9;
+		shore_sand *= mix(vec3(1.0), st_s.detail, 0.6);
+		mud *= mix(vec3(1.0), vec3(dot(st_s.detail, vec3(0.333))), 0.5);
+	}
 	vec3 shore = mix(c * vec3(0.62, 0.6, 0.55) + vec3(0.03, 0.025, 0.015), mud, smoothstep(0.26, 0.36, patch_kind));
 	shore = mix(shore, gravel, smoothstep(0.46, 0.56, patch_kind));
 	shore = mix(shore, shore_sand, smoothstep(0.62, 0.72, patch_kind));
@@ -295,6 +345,12 @@ void fragment() {
 	// Ground the player dug or raised: bare, slightly lumpy soil.
 	vec3 soil = mix(vec3(0.36, 0.28, 0.19), vec3(0.45, 0.36, 0.25), n3);
 	if (noor) soil *= mix(vec3(1.0), gdetail(G_DIRT, p), 0.9 * g_detail);
+	if (salt) {
+		soil *= 0.55 + 0.45 * dot(st_s.detail, vec3(0.333)) + 0.3 * (st_s.height - 0.25);
+		float loose = max(max(damp, submerged), max(smoothstep(0.3, 0.65, wet), smoothstep(0.05, 0.35, UV2.y))) * (1.0 - rocky);
+		st_normal = mix(st_normal, vec3(st_s.surface.x, 0.0, st_s.surface.y), loose);
+		st_face.zw = mix(st_face.zw, st_s.surface.zw, loose);
+	}
 	c = mix(c, soil, smoothstep(0.05, 0.35, max(UV2.y, 0.0) + (n2 - 0.5) * 0.08));
 	// Wetland pool beds (swamps, marshes, fens, bayous): dark peat and silt with sunken leaves and twigs.
 	if (wetland > 0.0) {
@@ -323,7 +379,7 @@ void fragment() {
 	c *= 0.92 + 0.16 * n3;
 	// Close-up detail (fades out by ~45 m): pixel-stepped speckle and small clumps at 6 cm texels, in the spirit
 	// of the valley game's nearest-filtered pixel textures. Stronger on grass, finer and greyer on rock.
-	float near = (1.0 - smoothstep(15.0, 45.0, dist)) * (noor ? 0.3 : 1.0); // Noor's textures bring their own detail
+	float near = (1.0 - smoothstep(15.0, 45.0, dist)) * (noor ? 0.3 : salt ? 0.0 : 1.0); // Noor's textures bring their own detail
 	if (near > 0.0) {
 		vec2 texel = floor(p * 16.0);
 		float speck = hash(texel);
@@ -397,6 +453,13 @@ void fragment() {
 	// Ground relief (round 25): the textures' light and dark read as small bumps up close (derivative bump mapping on
 	// a smooth copy of the textures), each ground its own roughness, crevices a little darker.
 	float base_rough = 0.95;
+	if (salt) {
+		base_rough = st_face.z;
+		vec3 bent = world_normal + st_normal * mix(1.0, 0.7, smoothstep(15.0, 160.0, dist)) * (1.0 - snow * 0.85);
+		NORMAL = normalize((VIEW_MATRIX * vec4(normalize(bent), 0.0)).xyz);
+		AO = mix(1.0, st_face.w, 0.8 * (1.0 - snow));
+		AO_LIGHT_AFFECT = 0.25;
+	}
 	if (noor && ground_relief > 0.0) {
 		float soft = 1.0 - smoothstep(25.0, 70.0, dist);
 		float on_grass = (1.0 - rocky) * (1.0 - snow) * (1.0 - submerged) * (1.0 - smoothstep(0.15, 0.75, forest) * 0.85);
@@ -424,7 +487,7 @@ void fragment() {
 	ALBEDO = mix(pow(c, vec3(2.2)), vec3(0.025, 0.03, 0.035), puddle * 0.85);
 	ROUGHNESS = mix(mix(mix(base_rough, 0.55, snow), wet_rough, wet_rough_k), 0.04, puddle);
 	ROUGHNESS = mix(ROUGHNESS, 0.55, damp * wetland * 0.7); // glistening mud at wetland pool margins
-	SPECULAR = mix(0.5, 0.9, puddle);
+	SPECULAR = mix(salt ? 0.35 : 0.5, 0.9, puddle);
 	// Lava (revision 31): the lava itself is a sheet of its own on the ground (Lava.gdshader, D257). Under it the ground is
 	// dark rock (no ground texture at its ragged edge); from afar, beyond the sheets (~2 km), the hot ground glows as a
 	// whole, so a flow reads as a red streak down the cone at night.

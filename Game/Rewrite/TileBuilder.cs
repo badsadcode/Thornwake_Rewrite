@@ -14,8 +14,9 @@ public readonly record struct TileKey(int Level, long X, long Z)
     public double MinZ => Z * Size;
 }
 
-/// <summary>A tree to draw: species index into <see cref="TreeCatalog"/>, local transform.</summary>
-public readonly record struct TreeInstance(int Species, Transform3D Transform);
+/// <summary>A tree to draw: species index into <see cref="TreeCatalog"/>, local transform, and its lattice cell (its
+/// identity, <see cref="Vegetation.LatticeTree"/>).</summary>
+public readonly record struct TreeInstance(int Species, Transform3D Transform, long Cx = 0, long Cz = 0);
 
 /// <summary>
 /// What a tile build places and draws, captured when the build is scheduled (worker threads never read live
@@ -355,7 +356,7 @@ public static class TileBuilder
         if (data.Water is { } builtWater) data.WaterShore = ShoreData(sampler, builtWater.Vertices, builtWater.Colors, heights, s2, samples, x0, z0, spacing, Side);
         var grid = new GroundCover.Grid(vertices, normals, forest, samples, spacing, x0, z0, Side, submerged, uv2, biome1, props, biome3, biome0, climate.Settings.Biomes);
         ulong coverSeed = Hashing.Mix((ulong)sampler.Plan.Manifest.Seed + 0xC0FFEEUL);
-        bool populations = config.GrassStyle == 1;
+        bool populations = config.GrassStyle >= 1;
         if (key.Level == 0 && config.Grass > 0 && populations)
         {
             data.Flora = GroundCover.LandFlora(key, grid, sea, coverSeed, config.Grass, sampler.Removals);

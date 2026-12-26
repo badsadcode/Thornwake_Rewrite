@@ -612,6 +612,11 @@ public partial class WorldLab
                     v.Shadow + (m.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off ? 1 : 0));
             }
         }
+        if (_streamer.Field.Plants is { } plants)
+        {
+            foreach (var (kind, nodes, instances, triangles, shadow) in plants.Count(MeshTriangles)) kinds[kind] = (nodes, instances, triangles, shadow ? nodes : 0);
+            trees[101] = (plants.Trees, 0, 0);
+        }
         var o = new JsonObject();
         var byKind = new JsonObject();
         foreach (var (k, v) in kinds)
@@ -681,6 +686,7 @@ public partial class WorldLab
 
     private void BenchApplyAblation(BenchAblation a, bool apply)
     {
+        _streamer.Field.Plants?.Ablate(apply ? a.HideLayers : 0, apply ? a.NoShadowLayers : 0);
         if (!apply)
         {
             foreach (var (node, visible, shadow) in _benchNodeRestore)

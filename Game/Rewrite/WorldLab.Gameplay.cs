@@ -451,13 +451,14 @@ public partial class WorldLab : IWorldQuery
             }
             if (layer != ObjectRemovals.Trees || Vegetation.TreeAt(_sampler, cx, cz, config) is not { } tree) continue;
             // The tree goes (tiles, tree field, impostors, collision rebuilt around it); a stump stays.
-            _streamer.Invalidate(tree.X - 8, tree.Z - 8, tree.X + 8, tree.Z + 8);
+            if (at.HasValue) _streamer.HideTree(tree); else _streamer.Invalidate(tree.X - 8, tree.Z - 8, tree.X + 8, tree.Z + 8);
             if (at.HasValue && !_stumps.ContainsKey((cx, cz)))
             {
-                var stump = Visuals.Stump(tree.Scale * .9f);
+                var pieces = PlantPieces.Of(tree.Species);
+                var stump = pieces?.StumpNode(tree.Scale, tree.Yaw) ?? Visuals.Stump(tree.Scale * .9f);
                 stump.Rotation = new Vector3(0, tree.Yaw, 0);
                 AddChild(stump);
-                _stumps[(cx, cz)] = (stump, tree.X, tree.Y + .1, tree.Z);
+                _stumps[(cx, cz)] = (stump, tree.X, pieces != null ? tree.Y : tree.Y + .1, tree.Z);
                 _net?.Stats.Event(FormattableString.Invariant($"tree {cx},{cz} felled (at {tree.X:0.0}, {tree.Z:0.0})"));
             }
             else if (!at.HasValue && _stumps.Remove((cx, cz), out var s)) s.Node.QueueFree();

@@ -22,6 +22,13 @@ varying flat float cliff_layer;
 // little lighter, pale lichen in patches (now and then orange), dark streaks where water runs down.
 uniform float big_look = 0.0;
 
+// Ground textures -> Salt & Timber (D309): that game's stone (BadRocks), one layer a rock look: nearly grey colour (the tint
+// brings the rest) and bumps, every st_tile metres; 0: not used.
+uniform sampler2DArray st_rock : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2DArray st_bump : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float st_tile = 0.0;
+const float ST_ROCK_MEAN = 0.617; // (0.808 sRGB)
+
 float rock_hash(vec2 p) { p = mod(p, 997.0); vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float rock_noise(vec2 p) {
 	vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
@@ -50,10 +57,19 @@ void fragment() {
 	vec3 w = pow(abs(world_n), vec3(4.0));
 	w /= w.x + w.y + w.z;
 	vec2 wrap = vec2(4096.0);
+	vec3 t;
+	if (st_tile > 0.0) {
+		vec2 ux = mod(world_pos.zy, wrap) / vec2(st_tile, -st_tile), uy = mod(world_pos.xz, wrap) / st_tile, uz = mod(world_pos.xy, wrap) / vec2(st_tile, -st_tile);
+		float layer = min(look, 5.0);
+		t = (texture(st_rock, vec3(ux, layer)).rgb * w.x + texture(st_rock, vec3(uy, layer)).rgb * w.y + texture(st_rock, vec3(uz, layer)).rgb * w.z) / ST_ROCK_MEAN;
+		vec2 bx = texture(st_bump, vec3(ux, layer)).rg * 2.0 - 1.0, by = texture(st_bump, vec3(uy, layer)).rg * 2.0 - 1.0, bz = texture(st_bump, vec3(uz, layer)).rg * 2.0 - 1.0;
+		vec3 bent = world_n + vec3(0.0, bx.y, bx.x) * w.x + vec3(by.x, 0.0, -by.y) * w.y + vec3(bz.x, bz.y, 0.0) * w.z;
+		NORMAL = normalize((VIEW_MATRIX * vec4(normalize(bent), 0.0)).xyz);
+	} else {
 	vec3 tx = texture(rock_tex, vec3(mod(world_pos.zy, wrap) / vec2(tile, -tile), look)).rgb;
 	vec3 ty = texture(rock_tex, vec3(mod(world_pos.xz, wrap) / tile, look)).rgb;
 	vec3 tz = texture(rock_tex, vec3(mod(world_pos.xy, wrap) / vec2(tile, -tile), look)).rgb;
-	vec3 t = (tx * w.x + ty * w.y + tz * w.z) / 0.5;
+	t = (tx * w.x + ty * w.y + tz * w.z) / 0.5;
 	if (second_tile > 0.0) {
 		mat2 turn = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
 		vec3 sx = texture(rock_tex, vec3(turn * mod(world_pos.zy, wrap) / second_tile, look)).rgb;
@@ -69,6 +85,7 @@ void fragment() {
 		cliff = mix(vec3(1.0), cliff, cliff_contrast[int(cliff_layer)]);
 		cliff = mix(vec3(dot(cliff, vec3(0.333))), cliff, 0.45); // (less colour: the sandstone at full came out a hot orange-red)
 		t = mix(t, cliff, smoothstep(0.2, 0.6, sides));
+	}
 	}
 	// Colours are sRGB like the terrain palette (which converts at the end too).
 	vec3 base = COLOR.rgb;

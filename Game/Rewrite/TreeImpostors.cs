@@ -135,6 +135,7 @@ public sealed class TreeImpostors
         Material.SetShaderParameter("normal_frames", normalArray);
         Material.SetShaderParameter("species_size", _sizes);
         Material.SetShaderParameter("views", Views);
+        Material.SetShaderParameter("vary", PlantLibrary.Active);
         if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--impostor-dump=")) is { } dump)
         {
             string dir = dump[16..];
@@ -165,6 +166,8 @@ public sealed class TreeImpostors
         bake.SetShaderParameter("has_texture", texture != null);
         if (texture != null) bake.SetShaderParameter("albedo_tex", texture);
         bake.SetShaderParameter("tint", tint);
+        // (the plant library's trees carry their colours in the vertices)
+        if (source is ShaderMaterial p && p.GetShaderParameter("vertex_tint").VariantType == Variant.Type.Bool) bake.SetShaderParameter("vertex_tint", true);
         return bake;
     }
 

@@ -20,6 +20,13 @@ global uniform vec4 tree_lod;
 varying flat float tree_lod_role;
 #endif
 
+// No two trees quite the same colour (the plant library, D308): by the tree's own turn, which its model and its impostor
+// share and which nothing moves. Warm and light to cool and dark.
+vec3 tree_variation(vec3 axis_x) {
+	float v = fract(axis_x.x / max(length(axis_x), 0.0001) * 47.13) - 0.5;
+	return vec3(1.0 + v * 0.45, 1.0 + v * 0.22, 1.0 - v * 0.1);
+}
+
 float tree_bayer(vec2 frag) {
 	ivec2 p = ivec2(mod(frag, 4.0));
 	int i = p.x + p.y * 4;

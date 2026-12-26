@@ -64,7 +64,7 @@ public partial class WorldLab
                 }
                 // (every hit so far came back as a shake: alone at once, joined a round trip later)
                 if (_gtLogs > 0) Check(_fallingTrees.TryGetValue((_gtTree.Cx, _gtTree.Cz), out var shaking) && shaking.Hits == _gtLogs, $"hit {_gtLogs}: it shook");
-                if (_gtLogs == 3) Check(_fallingTrees.TryGetValue((_gtTree.Cx, _gtTree.Cz), out var notched) && notched.Notch != null, "a notch on its side");
+                if (_gtLogs == 3) Check(_fallingTrees.TryGetValue((_gtTree.Cx, _gtTree.Cz), out var notched) && (notched.Notch != null || notched.Parts != null), "a notch on its side");
                 if (_gtLogs == 3 && _gtShot != null) { _yaw = Mathf.Atan2(-(float)(_gtTree.X - PlayerX), -(float)(_gtTree.Z - PlayerZ)) + 2.2f; _pitch = .05f; _zoom = 9; }
                 if (_gtLogs == 5 && _gtShot != null) Screenshot(_gtShot.Replace(".png", "-notch.png"));
                 // Notch done: finish from behind (it falls toward the notch, where we stood).

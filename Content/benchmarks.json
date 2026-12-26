@@ -197,10 +197,19 @@
     "standard": { "name": "Standard (all scenes)", "scenarios": ["forest", "lake", "coast", "mountains", "flight"], "ablate": true },
     "quick": { "name": "Quick (forest and flight)", "scenarios": ["forest", "flight"], "ablate": false },
     "vegetation": {
-      "name": "Vegetation migration: dense forest standing and running, long view, streaming flight, woodland / species pack, A-B-A-B",
+      "name": "Vegetation migration: dense forest standing and running, long view, streaming flight, woodland pack / plant library, A-B-A-B",
       "scenarios": ["forest", "forest-run", "lake", "flight"],
       "variants": [
-        { "detail.tree_models": 0 }, { "detail.tree_models": 1 }, { "detail.tree_models": 0 }, { "detail.tree_models": 1 }
+        { "detail.tree_models": 0 }, { "detail.tree_models": 3 }, { "detail.tree_models": 0 }, { "detail.tree_models": 3 }
+      ],
+      "ablate": false,
+      "capture": false
+    },
+    "salttimber": {
+      "name": "What each part of the Salt & Timber look costs (plant library trees): none, ground, grass, tones, none again",
+      "scenarios": ["forest", "flight"],
+      "variants": [
+        { "detail.tree_models": 3 }, { "detail.tree_models": 3, "fx.ground_textures": 2 }, { "detail.tree_models": 3, "detail.grass_style": 2 }, { "detail.tree_models": 3, "fx.look": 2 }, { "detail.tree_models": 3 }
       ],
       "ablate": false,
       "capture": false

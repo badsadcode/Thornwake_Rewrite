@@ -576,9 +576,11 @@ public partial class Atmosphere : Node3D
         e.FogEnabled = GameSettings.Haze.Value > 0;
         // Look (round 23, Tom: "the game in general sometimes feels very washed out"): classic = build 29.
         bool natural = Natural;
-        e.TonemapMode = natural ? Godot.Environment.ToneMapper.Aces : Godot.Environment.ToneMapper.Filmic;
+        e.TonemapMode = Filmlike ? Godot.Environment.ToneMapper.Agx : natural ? Godot.Environment.ToneMapper.Aces : Godot.Environment.ToneMapper.Filmic;
         e.TonemapWhite = natural ? 6 : 1;
-        _baseExposure = .95f * GameSettings.Exposure.F * (natural ? 1.15f : 1);
+        // (Salt & Timber: AgX lays the midtones flatter than ACES; its own contrast and a brighter exposure bring them back)
+        e.TonemapAgxWhite = 8; e.TonemapAgxContrast = 1.45f;
+        _baseExposure = .95f * GameSettings.Exposure.F * (Filmlike ? 1.5f : natural ? 1.15f : 1);
         e.TonemapExposure = _baseExposure * _adapted;
         e.SsilIntensity = natural ? .55f : .8f;
         // Natural: only the sun disc and real highlights glow (round 24, Tom's dumps 174752/174828: at 1.3 the bright sky
@@ -593,9 +595,9 @@ public partial class Atmosphere : Node3D
         e.GlowHdrLuminanceCap = natural ? 4 : 12;
         for (int level = 0; level < 7; level++)
             e.SetGlowLevel(level, natural ? level switch { 0 => .6f, 1 => .8f, 2 => 1, 3 => .5f, 4 => .15f, _ => 0 } : level is 2 or 4 ? 1 : 0);
-        e.AdjustmentContrast = _baseContrast = natural ? 1.06f : 1;
+        e.AdjustmentContrast = _baseContrast = Filmlike ? 1.05f : natural ? 1.06f : 1;
         e.FogAerialPerspective = _baseAerial = Math.Clamp((natural ? .26f : .35f) * GameSettings.Haze.F, 0, 1);
-        e.AdjustmentSaturation = _baseSaturation = GameSettings.Saturation.F * (natural ? 1.08f : 1);
+        e.AdjustmentSaturation = _baseSaturation = GameSettings.Saturation.F * (Filmlike ? 1.14f : natural ? 1.08f : 1);
         // Colour grading presets (D192): a lookup table after tone mapping; Natural = none (as before).
         e.AdjustmentColorCorrection = ColorGrading.Lut(GameSettings.Grading.Index, GameSettings.GradingStrength.F);
         RenderingServer.GlobalShaderParameterSet("leaf_translucency", GameSettings.LeafTranslucency.F);
@@ -2010,7 +2012,8 @@ public partial class Atmosphere : Node3D
     private float _mistGround = float.NaN, _mistGroundTarget, _mistBiome, _mistWater, _mistAmount;
     private double _mistDriftX, _mistDriftZ;
     private FogVolume? _mistVolume;
-    private static bool Natural => GameSettings.Look.Index == 1;
+    private static bool Natural => GameSettings.Look.Index >= 1;
+    private static bool Filmlike => GameSettings.Look.Index == 2; // (Salt & Timber's tones)
     /// <summary>Scripted screenshots (a few frames at ~1 FPS): no temporal fog smoothing, which would still be fading in.</summary>
     public bool StillShot { get; set; }
     /// <summary>A still shot that keeps the fog's smoothing over frames, as in play (<c>--shot-live</c>): the torch's

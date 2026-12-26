@@ -20,6 +20,18 @@ public static class RockMeshes
         return m;
     }
 
+    /// <summary>The stone's textures by the setting *Ground textures* (Salt &amp; Timber: that game's stone).</summary>
+    public static void ApplyTextures()
+    {
+        bool salt = GameSettings.GroundTextures.Index == 2;
+        foreach (var (material, tile) in new[] { (_material, 3.5f), (_big, 6f) })
+        {
+            if (material == null) continue;
+            if (salt) { material.SetShaderParameter("st_rock", RockTextureArray.SaltColor); material.SetShaderParameter("st_bump", RockTextureArray.SaltBump); }
+            material.SetShaderParameter("st_tile", salt ? tile : 0f);
+        }
+    }
+
     /// <summary>Free the cached meshes (scene exit): static Godot resources outliving the engine crash on shutdown.</summary>
     public static void Release()
     {
@@ -49,6 +61,7 @@ public static class RockMeshes
             _big.SetShaderParameter("cliff_means", new[] { .275f, .427f, .395f, .514f, .269f, .468f });
             _big.SetShaderParameter("cliff_contrast", new[] { .55f, .85f, .85f, .85f, .7f, .85f });
             _big.SetShaderParameter("big_look", 1f);
+            ApplyTextures();
             return _big;
         }
     }
@@ -73,6 +86,7 @@ public static class RockMeshes
                 return mesh;
             }
             _material ??= CreateMaterial();
+            ApplyTextures();
             var list = new List<ArrayMesh>();
             for (int k = 0; k < 5; k++) { int kk = k; list.Add(Add(() => Icosphere(Kinds[kk]), _material)); }
             var near = new List<ArrayMesh>();

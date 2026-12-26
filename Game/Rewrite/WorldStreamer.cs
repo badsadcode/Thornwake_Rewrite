@@ -179,11 +179,13 @@ public partial class WorldStreamer : Node3D
         _terrain.SetShaderParameter("ground_tex", GroundTextures.Get());
         _terrain.SetShaderParameter("ground_tex_lin", GroundTextures.Get());
         _terrain.SetShaderParameter("ground_mean", GroundTextures.Means);
+        _terrain.SetShaderParameter("st_color", GroundTextures.SaltColor);
+        _terrain.SetShaderParameter("st_surface", GroundTextures.SaltSurface);
         _terrain.SetShaderParameter("ground_variety", GameSettings.GroundVariety.F);
         _terrain.SetShaderParameter("ground_relief", GameSettings.GroundRelief.F);
         _terrain.SetShaderParameter("ground_parallax", GameSettings.GroundParallax.F);
         _terrain.SetShaderParameter("ground_style", GameSettings.GroundTextures.Index);
-        _terrain.SetShaderParameter("flora_tint", GameSettings.GrassStyle.Index == 1 ? 1f : 0f);
+        _terrain.SetShaderParameter("flora_tint", GameSettings.GrassStyle.Index >= 1 ? 1f : 0f);
         _water = new WaterMaterials(WaterShader());
         _water.SetShader(WaterMaterials.River, RiverShader());
         // Tom's foam textures for the river water (D295).
@@ -200,7 +202,7 @@ public partial class WorldStreamer : Node3D
                 for (int p = 0; p < WaterMaterials.Parts; p++) _water.SetShader(p, p == WaterMaterials.River ? RiverShader() : WaterShader());
             if (s == GameSettings.Lava) _lava.Shader = LavaShader();
             if (s == GameSettings.RiverFoam) _water[WaterMaterials.River].SetShaderParameter("river_foam_tex", GameSettings.RiverFoam.Index);
-            if (s == GameSettings.GroundTextures) _terrain.SetShaderParameter("ground_style", GameSettings.GroundTextures.Index);
+            if (s == GameSettings.GroundTextures) { _terrain.SetShaderParameter("ground_style", GameSettings.GroundTextures.Index); RockMeshes.ApplyTextures(); }
             if (s == GameSettings.GroundVariety) _terrain.SetShaderParameter("ground_variety", GameSettings.GroundVariety.F);
             if (s == GameSettings.GroundRelief) _terrain.SetShaderParameter("ground_relief", GameSettings.GroundRelief.F);
             if (s == GameSettings.GroundParallax) _terrain.SetShaderParameter("ground_parallax", GameSettings.GroundParallax.F);
@@ -266,7 +268,7 @@ public partial class WorldStreamer : Node3D
         _sampler = sampler; _originX = originX; _originZ = originZ; Triangles = 0; Built = 0; MaxCommitMs = 0;
         _field.Configure(sampler, _config, originX, originZ);
         _terrain.SetShaderParameter("sea_level", (float)sampler.Plan.Profile.SeaLevel);
-        _terrain.SetShaderParameter("flora_tint", GameSettings.GrassStyle.Index == 1 ? 1f : 0f);
+        _terrain.SetShaderParameter("flora_tint", GameSettings.GrassStyle.Index >= 1 ? 1f : 0f);
     }
 
     /// <summary>
@@ -286,13 +288,26 @@ public partial class WorldStreamer : Node3D
     /// levels (coarser tiles would barely change). Old tiles stay until replaced.</summary>
     public void Invalidate(double minX, double minZ, double maxX, double maxZ, int maxLevel = 2)
     {
+        InvalidateTiles(minX, minZ, maxX, maxZ, maxLevel);
+        _field.Invalidate(minX, minZ, maxX, maxZ);
+    }
+
+    /// <summary>One tree is gone (felled, or drawn on its own while it is chopped). With the plant library its instance is
+    /// taken out at once and only the collision tile under it is built again; else everything around it is.</summary>
+    public void HideTree(in Vegetation.LatticeTree t)
+    {
+        if (_field.HideTree(t)) InvalidateTiles(t.X - 1, t.Z - 1, t.X + 1, t.Z + 1, 0);
+        else Invalidate(t.X - 8, t.Z - 8, t.X + 8, t.Z + 8);
+    }
+
+    private void InvalidateTiles(double minX, double minZ, double maxX, double maxZ, int maxLevel)
+    {
         foreach (var key in _tiles.Keys)
             if (key.Level <= maxLevel && key.MinX <= maxX && key.MinX + key.Size >= minX && key.MinZ <= maxZ && key.MinZ + key.Size >= minZ)
             {
                 _tileRevision[key] = -1;
                 if (_jobs.TryGetValue(key, out var job)) _jobs[key] = (job.Task, -1);
             }
-        _field.Invalidate(minX, minZ, maxX, maxZ);
     }
 
     /// <summary>
@@ -550,6 +565,7 @@ public partial class WorldStreamer : Node3D
                 // (floors: at view.scatter 0.6 the underwater range was 42 m, and turning the camera, which orbits
                 // the player, moved it across that line — Tom's dumps 20261007-122642/122651)
                 float range = kind switch { 0 => grass, 1 => grass * 1.3f, 2 => Math.Max(100, 180 * scatter), _ => Math.Max(70, 110 * scatter) };
+                if (CoverPlants.Active) { CoverPlants.AddTo(root, items, kind == 3 ? 2 : kind == 2 ? 0 : 1, range, kind < 2 ? plantShadows : GeometryInstance3D.ShadowCastingSetting.Off); continue; }
                 root.AddChild(MultiFlora(kind == 2 ? Flora.Flat() : Flora.Upright(), items, kind == 3 ? 2 : kind == 2 ? 0 : 1, range,
                     kind < 2 ? plantShadows : GeometryInstance3D.ShadowCastingSetting.Off));
             }
@@ -690,6 +706,14 @@ public sealed class TreeCatalog
     private List<(Mesh, Transform3D)> Parts(int species, int lod)
     {
         if (_parts.TryGetValue((species, lod), out var parts)) return parts;
+        if (PlantLibrary.Active && PlantLibrary.Model(species) is { } plant)
+        {
+            // (one mesh, one material a level; without PlantField's hand-overs: tiles, impostor bake, a tree on its own)
+            int level = Math.Min(lod, plant.Levels.Length - 1);
+            var whole = (Mesh)plant.Levels[level].Mesh.Duplicate();
+            whole.SurfaceSetMaterial(0, plant.Alone[level]);
+            return _parts[(species, lod)] = new() { (whole, new Transform3D(Basis.FromScale(Vector3.One * plant.Fit), Vector3.Zero)) };
+        }
         if (PlaceholderPlants.Has(Vegetation.Species[species]) && !TreeModels.Replaced(Vegetation.Species[species]))
             return _parts[(species, lod)] = PlaceholderPlants.Build(Vegetation.Species[species], lod);
         parts = new List<(Mesh, Transform3D)>();

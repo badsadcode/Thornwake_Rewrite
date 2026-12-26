@@ -20,6 +20,7 @@ namespace Thornwake.Rewrite;
 /// Trees are the same world-aligned lattice as before (Vegetation.Trees): every tree keeps its place, species, size and
 /// rotation whatever represents it. Collision still comes from the level-0 terrain tiles. Off (Tree impostors: off)
 /// = build 41 (trees and cards on the terrain tiles).
+/// * With *Tree models → plant library* the 3D trees are <see cref="PlantField"/>'s instead of the near cells here.
 /// </summary>
 public sealed partial class TreeField : Node3D
 {
@@ -32,13 +33,17 @@ public sealed partial class TreeField : Node3D
     public float NearRange { get; private set; } = 220;
     public float DetailRange { get; private set; } = 800;
     public float ImpostorRange { get; private set; } = 3200;
-    public int Pending => _jobs.Count;
+    public int Pending => _jobs.Count + (_plants?.Pending ?? 0);
     public int Missing { get; private set; }
     public bool Settled => _sampler == null || (Missing == 0 && _jobs.Count == 0);
     public long Instances3D { get; private set; }
     public long ImpostorInstances { get; private set; }
     /// <summary>Main-thread time committing cells in the last Update (benchmark).</summary>
     public double FrameCommitMs { get; private set; }
+
+    /// <summary>Draws the 3D trees when they come from the plant library (else null: the near cells below do).</summary>
+    public PlantField? Plants => _plants;
+    private PlantField? _plants;
 
     private readonly TreeCatalog _catalog;
     private readonly TreeImpostors _impostors;
@@ -84,11 +89,15 @@ public sealed partial class TreeField : Node3D
     public void ReadSettings()
     {
         DetailRange = 400f * (1 << GameSettings.TreeDistance.Index);
+        // (the library's trees hand over sooner: their pictures match the last model from ~250 m on)
+        if (PlantLibrary.Active) DetailRange = Math.Max(240, DetailRange * .4f);
         ImpostorRange = Math.Max(DetailRange, 800f * (1 << GameSettings.TreeImpostors.Index));
         NearRange = Math.Min(GameSettings.TreeFullDetail.F, DetailRange * .5f);
         RenderingServer.GlobalShaderParameterSet("tree_ranges", Enabled ? new Vector4(DetailRange, ImpostorRange, Fade, 1) : Vector4.Zero);
         RenderingServer.GlobalShaderParameterSet("tree_lod", Enabled ? new Vector4(NearRange, LodBand, 0, 0) : Vector4.Zero);
     }
+
+    public override void _ExitTree() { _plants?.Dispose(); _plants = null; }
 
     public void Configure(TerrainSampler sampler, DetailConfig config, double originX, double originZ)
     {
@@ -99,6 +108,10 @@ public sealed partial class TreeField : Node3D
         for (int s = 0; s < Vegetation.Species.Length; s++)
             foreach (int lod in new[] { 1, 2 })
                 _parts[(s, lod)] = _catalog.PartsOf(s, lod).ToArray();
+        if (!PlantLibrary.Active || !Enabled) return;
+        _plants = new PlantField(GetWorld3D().Scenario, _impostors);
+        _plants.Rebase(originX, originZ);
+        if (!_plants.Complete) { GD.PushWarning("Plant library: a tree slot has no model; drawing the trees in the old cells"); _plants.Dispose(); _plants = null; }
     }
 
     public void Refresh(DetailConfig config)
@@ -106,6 +119,7 @@ public sealed partial class TreeField : Node3D
         _config = config;
         ReadSettings();
         _revision++;
+        _plants?.Refresh();
     }
 
     public void Clear()
@@ -114,6 +128,7 @@ public sealed partial class TreeField : Node3D
         foreach (var c in _cells.Values) { RemoveChild(c.Node); c.Node.QueueFree(); }
         _cells.Clear();
         _desired.Clear();
+        _plants?.Dispose(); _plants = null;
         Instances3D = ImpostorInstances = 0;
         if (!Enabled) { RenderingServer.GlobalShaderParameterSet("tree_ranges", Vector4.Zero); RenderingServer.GlobalShaderParameterSet("tree_lod", Vector4.Zero); }
     }
@@ -121,6 +136,7 @@ public sealed partial class TreeField : Node3D
     public void Rebase(double originX, double originZ)
     {
         _originX = originX; _originZ = originZ;
+        _plants?.Rebase(originX, originZ);
         foreach (var (key, c) in _cells) c.Node.Position = Centre(key) - new Vector3((float)_originX, 0, (float)_originZ);
     }
 
@@ -129,6 +145,17 @@ public sealed partial class TreeField : Node3D
     {
         foreach (var (key, c) in _cells)
             if (key.MinX <= maxX && key.MinX + key.Size >= minX && key.MinZ <= maxZ && key.MinZ + key.Size >= minZ) c.Revision = -1;
+        _plants?.Invalidate(minX, minZ, maxX, maxZ);
+    }
+
+    /// <summary>Takes one tree out of what is drawn; false when the cells here have to be built again for that.</summary>
+    public bool HideTree(in Vegetation.LatticeTree t)
+    {
+        if (_plants == null) return false;
+        _plants.Hide(t.Cx, t.Cz, t.X, t.Z);
+        foreach (var (key, c) in _cells) // (its impostor, for later: built again in the background)
+            if (t.X >= key.MinX && t.X < key.MinX + key.Size && t.Z >= key.MinZ && t.Z < key.MinZ + key.Size) c.Revision = -1;
+        return true;
     }
 
     private static Vector3 Centre(TileKey k) => new((float)(k.MinX + k.Size / 2), 0, (float)(k.MinZ + k.Size / 2));
@@ -146,7 +173,7 @@ public sealed partial class TreeField : Node3D
         // Wanted cells: near cells where any part is within the 3D range, far cells where any part is within the
         // impostor range and some part beyond the 3D range.
         _desired.Clear();
-        AddCells(FineLevel, px, pz, 0, DetailRange + Fade);
+        if (_plants == null) AddCells(FineLevel, px, pz, 0, DetailRange + Fade);
         if (ImpostorRange > DetailRange) AddCells(CoarseLevel, px, pz, DetailRange - Fade, ImpostorRange + Fade);
 
         var timer = Stopwatch.StartNew();
@@ -159,12 +186,20 @@ public sealed partial class TreeField : Node3D
             if (revision != _revision || !_desired.Contains(key)) continue;
             Commit(task.Result, revision);
         }
+        if (_plants != null)
+        {
+            // (levels are chosen from the camera, as the shader does; the player when there is none)
+            var cam = GetViewport().GetCamera3D()?.GlobalPosition;
+            _plants.Update(_sampler, _config, cam is { } c ? c.X + _originX : px, cam?.Y ?? 0, cam is { } d ? d.Z + _originZ : pz, DetailRange + Fade, Math.Max(1, 4 - timer.Elapsed.TotalMilliseconds));
+            Instances3D = _plants.Trees;
+        }
         FrameCommitMs = timer.Elapsed.TotalMilliseconds;
 
         // Schedule: missing cells, stale ones, and near cells that now need their detailed model.
         var missing = _desired.Where(k => !_cells.TryGetValue(k, out var c) || c.Revision != _revision
             || (k.Level == FineLevel && !c.Near && Dist(k, px, pz) < NearRange + Fade)).ToList();
-        Missing = missing.Count;
+        int cells = missing.Count;
+        Missing = cells + (_plants?.Missing ?? 0);
         int maxJobs = Background.CellJobs;
         if (_jobs.Count < maxJobs)
         {
@@ -178,7 +213,7 @@ public sealed partial class TreeField : Node3D
         }
 
         // Drop cells that are no longer wanted once the wanted ones are in (no holes while moving).
-        if (Missing == 0)
+        if (cells == 0)
             foreach (var key in _cells.Keys.Where(k => !_desired.Contains(k)).ToList())
             {
                 var c = _cells[key];

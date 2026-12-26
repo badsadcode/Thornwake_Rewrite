@@ -110,20 +110,22 @@ public static class GameSettings
     // (New world tab), never switched by a graphics option.
     public static readonly Setting GrassDensity = Add(new("detail.grass_density", "Detail", "Grass density", 0, 3, .05, 1,
         "Grass tufts per square metre (1 = default; 0 = no grass).", "×", rebuild: true));
-    public static readonly Setting GrassStyle = Add(new("detail.grass_style", "Detail", "Grass and plants", 0, 1, 1, 1,
+    public static readonly Setting GrassStyle = Add(new("detail.grass_style", "Detail", "Grass and plants", 0, 2, 1, 1,
         "Plant populations: grass, tall grass, wild wheat, reeds, water lilies and underwater plants in patches and " +
-        "communities (Noor's sprites). Classic: the earlier evenly spread grass tufts.",
-        options: new[] { "classic tufts", "plant populations" }, rebuild: true));
+        "communities (Noor's sprites). Salt & Timber: the same populations as that game's little plant models, with meadow " +
+        "flowers and ferns. Classic: the earlier evenly spread grass tufts.",
+        options: new[] { "classic tufts", "plant populations", "Salt & Timber" }, rebuild: true));
     public static readonly Setting GrassDistance = Add(new("detail.grass_distance", "Detail", "Grass distance", 40, 400, 5, 120,
         "How far away grass and plants are drawn. Beyond ~150 m only with a wider Terrain detail range (grass grows on " +
         "the nearest terrain ring only). Heavy: test and benchmark.", "m", rebuild: true));
-    public static readonly Setting TreeModels = Add(new("detail.tree_models", "Detail", "Tree models", 0, 2, 1, 0,
+    public static readonly Setting TreeModels = Add(new("detail.tree_models", "Detail", "Tree models", 0, 3, 1, 0,
         "Which models the trees are drawn with (where trees grow does not change). Species pack: Tom's Light packs (Scots " +
         "pine, Norway spruce, English oak, silver birch, white willow, palms, baobab-like acacias, bald cypress...), each " +
         "brought to the height of the tree it stands in for; real heights: as tall as the real species (spruces and firs " +
         "24-30 m). Woodland pack (build 142): the earlier pixel-sharp trees and placeholder plants. The species pack is " +
-        "lighter far away but heavier inside dense forest (D303).",
-        options: new[] { "woodland pack (build 142)", "species pack", "species pack, real heights" }));
+        "lighter far away but heavier inside dense forest (D303). Plant library: trees from our own BadVeggies generator, " +
+        "each tree at its own level of detail, felled trees break into their own stump, crown and logs (D308).",
+        options: new[] { "woodland pack (build 142)", "species pack", "species pack, real heights", "plant library" }));
     // ---- view distance (tiles rebuild)
     public static readonly Setting TerrainDistance = Add(new("view.terrain", "View distance", "Terrain", 0, 3, 1, 1,
         "How far the terrain reaches before the horizon fog. ~80 km is for testing (more distant tiles to build).",
@@ -221,12 +223,13 @@ public static class GameSettings
     public static readonly Setting FoamStyle = Add(new("fx.foam_style", "Lighting and effects", "Foam style", 0, 1, 1, 0,
         "Experimental water foam (2 and later): lace (thin threads along bubble cells, build 38) or net (a thick, fluffy net of " +
         "foam around round clear holes, finer where the foam is fresh, patchy as it thins).", options: new[] { "lace", "net" }));
-    public static readonly Setting GroundTextures = Add(new("fx.ground_textures", "Lighting and effects", "Ground textures", 0, 1, 1, 0,
+    public static readonly Setting GroundTextures = Add(new("fx.ground_textures", "Lighting and effects", "Ground textures", 0, 2, 1, 0,
         "Current: the ground of the previous builds (kept as it is). Noor: Noor's pixel-art textures on the ground — grass, " +
         "sand, snow and soil keep their biome colours with the texture's pattern; forest floor, mud (wet mud when it rains), " +
         "gravel, moss, peat, scree and river/sea beds use Noor's art up close and fade to the usual colours far away. " +
-        "Cliffs keep their rock textures. Switch any time to compare.",
-        options: new[] { "current", "Noor" }));
+        "Cliffs keep their rock textures. Salt & Timber: that game's grass, forest floor, rock and gravel, in the biome's " +
+        "colours. Switch any time to compare.",
+        options: new[] { "current", "Noor", "Salt & Timber" }));
     public static readonly Setting GroundVariety = Add(new("fx.ground_variety", "Lighting and effects", "Ground variety", 0, 1, .05, 1,
         "With Noor ground textures: patches of bare ground where plants thin out, in the biome's character (soil; gravel in " +
         "cold mountains; sand where it is dry; moss where it is wet), and warm/cool tint patches in the grass. 0 = build 33.", "×"));
@@ -245,10 +248,11 @@ public static class GameSettings
         "near you in shallow water. Simple: half the samples (older PCs). Full (build 139): the shafts slanting along the " +
         "sun's refracted direction out to 70 m (they fanned out sideways in shallow rivers). Off: the plain view of build 30.",
         options: new[] { "off", "simple", "full", "full (build 139)" }));
-    public static readonly Setting Look = Add(new("fx.look", "Lighting and effects", "Look", 0, 1, 1, 1,
+    public static readonly Setting Look = Add(new("fx.look", "Lighting and effects", "Look", 0, 2, 1, 1,
         "Natural: stronger colour and contrast (ACES tone mapping), deeper shade, glow only on real highlights (no " +
-        "spilling light), less grey haze. Classic: the look of build 29.",
-        options: new[] { "classic", "natural" }));
+        "spilling light), less grey haze. Salt & Timber: natural with that game's film-like tones (AgX: bright colours fade " +
+        "softly to white), a little richer. Classic: the look of build 29.",
+        options: new[] { "classic", "natural", "Salt & Timber" }));
     public static readonly Setting CausticLight = Add(new("fx.caustic_light", "Lighting and effects", "Caustics", 0, 1, 1, 1,
         "The bright light patterns on the bed of shallow water. By the sun: they are the sun's light focused by the waves, " +
         "so they fade at dusk, are gone at night and weak under clouds. Build 74: always at full strength.",

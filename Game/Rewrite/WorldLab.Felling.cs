@@ -34,6 +34,9 @@ public partial class WorldLab
         public string Species = "";
         public bool Falling, Landed, Hurt, Creaked;
         public MeshInstance3D? Notch, BackCut;
+        public PlantPieces.Felling? Parts;   // the plant library's stump and top (the notch, the crown's bending)
+        public Vector3 GroundNormal = Vector3.Up;
+        public double GroundAt;       // height of the ground where the crown lands
         public StaticBody3D? Body;    // its trunk's collision while it stands (it left the forest's batches)
     }
 
@@ -51,6 +54,7 @@ public partial class WorldLab
     }
 
     private readonly Dictionary<(long, long), FallingTree> _fallingTrees = new();
+    private readonly List<FallingTree> _settling = new();   // crowns on the ground, about to be gone
     private readonly Dictionary<long, Trunk> _trunks = new();
     private readonly Dictionary<long, Node3D> _waitingViews = new();   // piles shown when their tree's crown comes down
     private Vegetation.LatticeTree? _chopTarget;
@@ -66,6 +70,8 @@ public partial class WorldLab
     {
         foreach (var f in _fallingTrees.Values) f.Pivot.QueueFree();
         _fallingTrees.Clear();
+        foreach (var f in _settling) f.Pivot.QueueFree();
+        _settling.Clear();
         foreach (var t in _trunks.Values) t.Body.QueueFree();
         _trunks.Clear();
         _waitingViews.Clear();
@@ -137,11 +143,13 @@ public partial class WorldLab
     {
         if (_fallingTrees.TryGetValue((t.Cx, t.Cz), out var known)) return known;
         var pivot = new Node3D { Name = $"Felling{t.Cx}_{t.Cz}" };
-        var model = _streamer.Field.Proxy(t.Species, t.Scale, t.Yaw);
+        var pieces = PlantPieces.Of(t.Species);
+        var model = pieces != null ? new Node3D() : _streamer.Field.Proxy(t.Species, t.Scale, t.Yaw);
         pivot.AddChild(model);
         AddChild(pivot);
         var f = new FallingTree { Pivot = pivot, Model = model, Cx = t.Cx, Cz = t.Cz, X = t.X, Y = t.Y, Z = t.Z, Scale = t.Scale, Height = GameRules.TreeHeight(t.Scale),
             Species = Vegetation.Species[t.Species].Split('_')[0].ToLowerInvariant() };
+        f.Parts = pieces?.Fell(model, t.Scale, t.Yaw);
         _fallingTrees[(t.Cx, t.Cz)] = f;
         // (Tom, build 65: drawn on its own it lost its collision — you walked through a tree being chopped)
         float trunkRadius = ObjectCollision.TrunkRadius(t.Species) * (float)t.Scale;
@@ -152,7 +160,7 @@ public partial class WorldLab
             pivot.AddChild(f.Body);
         }
         _sampler!.Hidden.Remove(ObjectRemovals.Trees, t.Cx, t.Cz, 0);
-        _streamer.Invalidate(t.X - 8, t.Z - 8, t.X + 8, t.Z + 8);
+        _streamer.HideTree(t);
         PlaceFalling(f);
         return f;
     }
@@ -195,12 +203,18 @@ public partial class WorldLab
         // It stops where the trunk meets the ground (higher ground ahead stops it sooner).
         double rise = _sampler.Height(t.X + dir.X * f.Height * .7, t.Z + dir.Z * f.Height * .7) - t.Y;
         f.MaxAngle = Mathf.Pi / 2 - (float)Math.Atan2(rise, f.Height * .7) - .03f;
+        if (f.Parts == null) return;
+        // The ground its crown comes down on, as a plane (the crown is pressed flat on it).
+        double gx = t.X + dir.X * f.Height * .7, gz = t.Z + dir.Z * f.Height * .7;
+        f.GroundAt = _sampler.Height(gx, gz);
+        f.GroundNormal = new Vector3((float)(_sampler.Height(gx - 2, gz) - _sampler.Height(gx + 2, gz)), 4, (float)(_sampler.Height(gx, gz - 2) - _sampler.Height(gx, gz + 2))).Normalized();
     }
 
     /// <summary>The notch: a pale cut face on its side at knee height, wider and deeper with every hit (placeholder for a
     /// cut in the model); after it, a thin back cut on the other side.</summary>
     private static void UpdateNotch(FallingTree f, float progress)
     {
+        if (f.Parts != null) { f.Parts.Notch(f.NotchDir, progress); return; }
         float r = (float)GameRules.TrunkRadius(f.Scale);
         float depth = r * .6f * Math.Clamp(progress / .6f, .15f, 1);
         float yaw = Mathf.Atan2(f.NotchDir.X, f.NotchDir.Z);
@@ -240,9 +254,22 @@ public partial class WorldLab
                 f.Speed += 1.5f * 9.81f / (float)f.Height * Mathf.Sin(Math.Max(f.Angle, .02f)) * dt;
                 f.Angle += f.Speed * dt;
                 HurtByFall(f);
-                if (f.Angle >= f.MaxAngle) { Impact(f); f.Pivot.QueueFree(); _fallingTrees.Remove(key); continue; }
+                if (f.Angle >= f.MaxAngle)
+                {
+                    Impact(f);
+                    _fallingTrees.Remove(key);
+                    if (f.Parts != null) { f.Angle = f.MaxAngle; f.Speed = 0; f.Shake = 0; _settling.Add(f); } else f.Pivot.QueueFree();
+                    continue;
+                }
             }
-            PlaceFalling(f);
+            PlaceFalling(f, dt);
+        }
+        for (int i = _settling.Count - 1; i >= 0; i--)
+        {
+            PlaceFalling(_settling[i], dt);
+            if (_settling[i].Parts!.Settle(delta)) continue;
+            _settling[i].Pivot.QueueFree();
+            _settling.RemoveAt(i);
         }
         UpdateTrunks(delta);
         // The camera shakes after a crash nearby or a blow (small, quickly gone).
@@ -251,13 +278,26 @@ public partial class WorldLab
         _camera.VOffset = _camShake > 0 ? .07f * _camShake * Mathf.Sin((float)_flickerFell * 47 + 1) : 0;
     }
 
-    private void PlaceFalling(FallingTree f)
+    private void PlaceFalling(FallingTree f, float dt = 0)
     {
         f.Pivot.Position = new Vector3((float)(f.X - _originX), (float)f.Y, (float)(f.Z - _originZ));
         Basis basis;
         if (f.Falling) basis = new Basis(f.Axis, f.Angle);
         else if (f.Lean > 0 && f.NotchDir != Vector3.Zero) basis = new Basis(Vector3.Up.Cross(f.NotchDir).Normalized(), f.Lean);
         else basis = Basis.Identity;
+        if (f.Parts != null)
+        {
+            // It tips about the cut; the stump stays (the rules' own stump takes its place when it stands there).
+            f.Parts.Tip(basis, !_stumps.ContainsKey((f.Cx, f.Cz)));
+            if (f.Falling && dt > 0)
+            {
+                var crown = basis * Vector3.Up * (float)f.Height * .7f;
+                var on = new Vector3((float)(f.X - _originX), (float)f.GroundAt, (float)(f.Z - _originZ)) + (f.NotchDir * (float)f.Height * .7f);
+                f.Parts.Bend((f.Axis * f.Speed).Cross(crown), new Vector4(f.GroundNormal.X, f.GroundNormal.Y, f.GroundNormal.Z, f.GroundNormal.Dot(on)),
+                    Mathf.SmoothStep(.55f, .95f, f.Angle / f.MaxAngle), dt);
+            }
+            basis = Basis.Identity;
+        }
         // A hit shakes the crown: a quick, dying sway about the trunk's base.
         if (f.Shake > 0)
             basis = basis * new Basis(Vector3.Right, .025f * f.Shake * Mathf.Sin((float)_flickerFell * 38)) * new Basis(Vector3.Forward, .02f * f.Shake * Mathf.Sin((float)_flickerFell * 31 + 1));
@@ -367,11 +407,16 @@ public partial class WorldLab
             };
             body.SetMeta("trunk", o.Id);
             body.AddChild(new CollisionShape3D { Shape = new CylinderShape3D { Height = length, Radius = r } });
-            var visual = new Node3D();
+            var pieces = PlantPieces.Of(o.Variant);
+            var visual = pieces?.TrunkNode(length, r) ?? new Node3D();
+            if (pieces == null) PlainTrunk(visual);
+            void PlainTrunk(Node3D visual)
+            {
             var bark = _streamer.Field.Bark(o.Variant) ?? new StandardMaterial3D { AlbedoColor = new Color("6b4a2e"), Roughness = .95f };
             visual.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = r * .8f, BottomRadius = r, Height = length, RadialSegments = 12 }, MaterialOverride = bark });
             foreach (var (end, radius) in new[] { (-length / 2, r), (length / 2, r * .8f) })
                 visual.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = radius * .97f, BottomRadius = radius * .97f, Height = .02f, RadialSegments = 12 }, MaterialOverride = CutWood, Position = new Vector3(0, end, 0) });
+            }
             body.AddChild(visual);
             AddChild(body);
             t = new Trunk { Body = body, Visual = visual, Id = o.Id, Length = length, Radius = r };

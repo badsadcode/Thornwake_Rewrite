@@ -8,9 +8,11 @@ uniform sampler2D albedo_tex : source_color, filter_nearest, repeat_enable;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform bool has_texture = true;
 uniform int mode = 0;
+uniform bool vertex_tint = false;
 
 void fragment() {
 	vec4 c = (has_texture ? texture(albedo_tex, UV) : vec4(1.0)) * tint;
+	if (vertex_tint) c.rgb *= COLOR.rgb;
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	if (mode == 0) {
