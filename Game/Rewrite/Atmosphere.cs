@@ -22,7 +22,11 @@ public partial class Atmosphere : Node3D
     public DirectionalLight3D Sun { get; private set; } = null!;
     public Godot.Environment Environment { get; private set; } = null!;
 
-    private const double CloudPeriod = 6000, CloudHeight = 1600;
+    private static double CloudPeriod => SaltAtmosphere.On ? SaltAtmosphere.CloudPeriod : 6000;
+    private const double CloudHeight = 1600;
+    private bool _saltClouds; // the cloud map in use is Salt & Timber's (D310)
+    private float _saltRays = 1;
+    private Vector4 _saltSent;
     // Cloud texture size (setting "Cloud resolution"). The cloud shadow decal stays at 256 (it is blurry anyway).
     private int _cloudPixels;
     private const int Tile = 256;
@@ -521,11 +525,74 @@ public partial class Atmosphere : Node3D
         _cloudsNear.SetShaderParameter(name, value);
     }
 
+    /// <summary>Salt &amp; Timber's light in place of Thornwake's (D310), and what its sky needs to draw itself.</summary>
+    private AtmosphereLight.State SaltLight(in AtmosphereLight.State own, float elevation, float gloom)
+    {
+        _saltElevation = elevation;
+        float moon = _moon == null ? 0 : Mathf.Clamp(_moon.LightEnergy * 5, 0, 1);
+        var s = SaltAtmosphere.At(elevation, moon);
+        float top = Math.Max(Math.Max(s.Sun.X, s.Sun.Y), Math.Max(s.Sun.Z, 1e-5f));
+        float clear = Mathf.Lerp(1, .28f, gloom) * (1 - .65f * GameSettings.StormDarkness.F * gloom);
+        float energy = top * clear;
+        _saltRays = energy > own.SunEnergy ? own.SunEnergy / energy : 1;
+        // (the material only hears of real changes: each one bakes the sky's light again)
+        var sent = new Vector4(elevation, gloom, moon, 1);
+        if ((sent - _saltSent).Length() > .03f)
+        {
+            _saltSent = sent;
+            SkyParam("exposure", s.Exposure);
+            SkyParam("dark", s.Night);
+            SkyParam("cloud_sun", s.CloudSun * clear);
+            SkyParam("cloud_sky", s.CloudSky * Mathf.Lerp(1, .6f, gloom));
+            SkyParam("cloud_sun_dir", s.Night > .5f && _moon != null ? _moon.Basis.Z.Normalized() : Sun.Basis.Z.Normalized());
+        }
+        // The sky lights the shade by day, all of it; at night Thornwake's own dim fill, with its darkness setting.
+        // (own.AmbientEnergy / its undarkened value keeps the forest and storm darkness settings)
+        float darker = 1 - .5f * GameSettings.StormDarkness.F * gloom - .35f * GameSettings.ForestDarkness.F * Mathf.Clamp(Canopy, 0, 1);
+        return own with
+        {
+            SunColor = new Color(s.Sun.X / top, s.Sun.Y / top, s.Sun.Z / top).LinearToSrgb(), SunEnergy = energy,
+            AmbientEnergy = Mathf.Lerp(Mathf.Clamp(darker, .3f, 1), own.AmbientEnergy, s.Night), SkyShare = Mathf.Lerp(1, own.SkyShare, s.Night),
+        };
+    }
+    private float _saltElevation;
+    private ImageTexture3D? _billows;
+
+    /// <summary>The sky's shader and its cloud map by the setting Atmosphere; shadows, beams and water share the map.</summary>
+    private void ApplySky()
+    {
+        bool salt = SaltAtmosphere.On;
+        if (salt == _saltClouds) return;
+        _saltClouds = salt;
+        _sky.Shader = GD.Load<Shader>(salt ? "res://Game/Rewrite/SkySaltTimber.gdshader" : "res://Game/Rewrite/Sky.gdshader");
+        _cloudPixels = salt ? 1024 : Tile;
+        var map = salt ? SaltAtmosphere.CloudMap(_cloudPixels) : _noise;
+        var small = (Image)map.Duplicate();
+        if (salt) small.Resize(Tile, Tile, Image.Interpolation.Lanczos);
+        var raw = small.GetData();
+        for (int i = 0; i < _noiseBase.Length; i++) _noiseBase[i] = raw[i * 4];
+        SkyParam("cloud_tex", ImageTexture.CreateFromImage(WithMipmaps(map)));
+        SkyParam("cloud_period", CloudPeriod);
+        if (salt) SkyParam("billows", _billows ??= SaltAtmosphere.Billows());
+        foreach (var user in new[] { _beams, _air })
+        {
+            user?.SetShaderParameter("cloud_tex", _sky.GetShaderParameter("cloud_tex"));
+            user?.SetShaderParameter("cloud_period", CloudPeriod);
+            user?.SetShaderParameter("salt_clouds", salt ? 1 : 0);
+        }
+        _air?.SetShaderParameter("sky_haze", salt ? .15f : 1f);
+        _shadow.Size = new Vector3((float)CloudPeriod * 3, 8000, (float)CloudPeriod * 3);
+        _saltSent = Vector4.Zero; _saltRays = 1;
+        ShareClouds();
+        RebuildShadowTexture(Coverage);
+    }
+
     private void ShareClouds()
     {
         if (_water == null) return;
         _water.SetShaderParameter("cloud_tex", _sky.GetShaderParameter("cloud_tex"));
         _water.SetShaderParameter("cloud_period", CloudPeriod);
+        _water.SetShaderParameter("salt_clouds", _saltClouds ? 1 : 0);
         _water.SetShaderParameter("cloud_height", CloudHeight);
         _foamNet ??= FoamNet.Create(); // the foam net (foam style "net")
         _water.SetShaderParameter("foam_net", _foamNet);
@@ -581,6 +648,13 @@ public partial class Atmosphere : Node3D
         // (Salt & Timber: AgX lays the midtones flatter than ACES; its own contrast and a brighter exposure bring them back)
         e.TonemapAgxWhite = 8; e.TonemapAgxContrast = 1.45f;
         _baseExposure = .95f * GameSettings.Exposure.F * (Filmlike ? 1.5f : natural ? 1.15f : 1);
+        if (SaltAtmosphere.On)
+        {
+            // (its light comes with the hour's exposure in it: plain AgX, as in that game)
+            e.TonemapMode = Godot.Environment.ToneMapper.Agx; e.TonemapAgxWhite = 16.29f; e.TonemapAgxContrast = 1.25f;
+            _baseExposure = GameSettings.Exposure.F;
+        }
+        e.VolumetricFogSkyAffect = SaltAtmosphere.On ? 0 : 1;
         e.TonemapExposure = _baseExposure * _adapted;
         e.SsilIntensity = natural ? .55f : .8f;
         // Natural: only the sun disc and real highlights glow (round 24, Tom's dumps 174752/174828: at 1.3 the bright sky
@@ -595,13 +669,22 @@ public partial class Atmosphere : Node3D
         e.GlowHdrLuminanceCap = natural ? 4 : 12;
         for (int level = 0; level < 7; level++)
             e.SetGlowLevel(level, natural ? level switch { 0 => .6f, 1 => .8f, 2 => 1, 3 => .5f, 4 => .15f, _ => 0 } : level is 2 or 4 ? 1 : 0);
-        e.AdjustmentContrast = _baseContrast = Filmlike ? 1.05f : natural ? 1.06f : 1;
-        e.FogAerialPerspective = _baseAerial = Math.Clamp((natural ? .26f : .35f) * GameSettings.Haze.F, 0, 1);
-        e.AdjustmentSaturation = _baseSaturation = GameSettings.Saturation.F * (Filmlike ? 1.14f : natural ? 1.08f : 1);
+        if (SaltAtmosphere.On)
+        {
+            e.SsilIntensity = .8f;
+            e.GlowHdrThreshold = 1.1f; e.GlowHdrScale = 2; e.GlowBloom = .02f; e.GlowHdrLuminanceCap = 12;
+            e.GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Softlight;
+            e.GlowIntensity = GameSettings.Glow.F * .45f;
+            for (int level = 0; level < 7; level++) e.SetGlowLevel(level, level is 2 or 4 ? 1 : 0);
+        }
+        e.AdjustmentContrast = _baseContrast = Filmlike || SaltAtmosphere.On ? 1.05f : natural ? 1.06f : 1;
+        e.FogAerialPerspective = _baseAerial = SaltAtmosphere.On ? 1 : Math.Clamp((natural ? .26f : .35f) * GameSettings.Haze.F, 0, 1);
+        e.AdjustmentSaturation = _baseSaturation = GameSettings.Saturation.F * (Filmlike || SaltAtmosphere.On ? 1.14f : natural ? 1.08f : 1);
         // Colour grading presets (D192): a lookup table after tone mapping; Natural = none (as before).
-        e.AdjustmentColorCorrection = ColorGrading.Lut(GameSettings.Grading.Index, GameSettings.GradingStrength.F);
+        e.AdjustmentColorCorrection = ColorGrading.Lut(SaltAtmosphere.On ? 0 : GameSettings.Grading.Index, GameSettings.GradingStrength.F);
         RenderingServer.GlobalShaderParameterSet("leaf_translucency", GameSettings.LeafTranslucency.F);
         RenderingServer.CameraAttributesSetDofBlurQuality(RenderingServer.DofBlurQuality.Medium, true);
+        ApplySky();
         SkyParam("quality", GameSettings.CloudQuality.Index);
         SkyParam("cloud_blend", GameSettings.CloudBlend.Index);
         SkyParam("cloud_look", GameSettings.CloudLook.Index);
@@ -627,7 +710,7 @@ public partial class Atmosphere : Node3D
         // --cloud-split-test=4 it draws every cloud, so the sky keeps its veil and the clouds lose theirs);
         // --cloud-dev=x,y sets cloud_dev (SkyCommon.gdshaderinc: aerial perspective scale, extra self-shadowing).
         var args = OS.GetCmdlineUserArgs();
-        var nearShader = GD.Load<Shader>(GameSettings.CloudBlend.Index == 0 ? "res://Game/Rewrite/CloudsNear52.gdshader"
+        var nearShader = GD.Load<Shader>(SaltAtmosphere.On ? "res://Game/Rewrite/SaltCloudsNear.gdshader" : GameSettings.CloudBlend.Index == 0 ? "res://Game/Rewrite/CloudsNear52.gdshader"
             : args.Contains("--cloud-fog-off") ? "res://Game/Rewrite/CloudsNearNoFog.gdshader" : "res://Game/Rewrite/CloudsNear.gdshader");
         if (_cloudsNear.Shader != nearShader) _cloudsNear.Shader = nearShader;
         _cloudsNear.SetShaderParameter("cloud_light_linear", GameSettings.CloudBlend.Index);
@@ -645,9 +728,9 @@ public partial class Atmosphere : Node3D
         RenderingServer.GlobalShaderParameterSet("cloud_v2", v2 ? (temporal ? 2f : 1f) : 0f);
         RenderingServer.GlobalShaderParameterSet("ray_temporal", temporal ? 1f : 0f); // (the ray passes' moving dither, D162)
         RenderingServer.GlobalShaderParameterSet("wind_waves", GameSettings.WindWaves.F);
-        if (_cloudsNearQuad != null) _cloudsNearQuad.Visible = v2;
+        if (_cloudsNearQuad != null) _cloudsNearQuad.Visible = v2 || SaltAtmosphere.On;
         int pixels = 256 << GameSettings.CloudResolution.Index;
-        if (pixels != _cloudPixels)
+        if (pixels != _cloudPixels && !SaltAtmosphere.On)
         {
             // Same pattern (periodic noise, same seed) with finer detail; the sky material keeps its uniforms.
             _cloudPixels = pixels;
@@ -789,6 +872,7 @@ public partial class Atmosphere : Node3D
         _gloom = gloom;
         LightProfiles.Update(dt, StillShot || SnapExposure);
         var light = AtmosphereLight.Darken(AtmosphereLight.Compute(elevation, gloom, stormLight, Natural), elevation, gloom, Canopy);
+        if (SaltAtmosphere.On) light = SaltLight(light, (float)sky.SunElevation, gloom);
         Sun.LightEnergy = light.SunEnergy;
         _daylight = Mathf.Clamp(elevation / 20, .08f, 1) * Mathf.Lerp(1, .45f, gloom);
         UpdateWaterSky(elevation);
@@ -798,6 +882,8 @@ public partial class Atmosphere : Node3D
         _curtains.SetShaderParameter("cloud_base", SeaLevel + CloudBaseAboveSea);
         _curtains.SetShaderParameter("strength", GameSettings.DistantRain.F);
         Environment.FogDensity = (Natural ? .00007f : .00009f) * GameSettings.Haze.F * Mathf.Lerp(1, 4, Math.Max(_storm, overcast * .45f));
+        if (SaltAtmosphere.On) Environment.FogDensity *= Mathf.Lerp(1.3f, 2.1f, Mathf.SmoothStep(34, 4, elevation)) // (to .00009 … .00015 at haze 1,
+            / Mathf.Sqrt(Math.Max(GameSettings.Haze.F, .25f)) / (Natural ? 1 : 9f / 7);     //  the setting counting for less: this haze has the sky's colour)
         Environment.FogEnabled = GameSettings.Haze.Value > 0 || _storm > 0;
         // The sky's radiance map is not re-baked for the storm (global uniform), so dim the ambient light directly.
         // (natural look: less sky light in the shade, so lit and shaded ground differ)
@@ -805,7 +891,9 @@ public partial class Atmosphere : Node3D
         Environment.AmbientLightSkyContribution = light.SkyShare;
         Environment.AmbientLightColor = light.ShadeTint;
         // Eye adaptation (light model 1): toward the target over ~1.5 s; build 47's model keeps 1.
-        float exposure = AtmosphereLight.Exposure(light, elevation, Canopy, gloom);
+        // (Salt & Timber's light has the hour's exposure in it: only the forest's share is left to the eye)
+        float exposure = SaltAtmosphere.On ? Mathf.Pow(Mathf.Lerp(1, .5f, Mathf.Clamp(Canopy, 0, 1)), -.5f * (1 - GameSettings.ForestDarkness.F))
+            : AtmosphereLight.Exposure(light, elevation, Canopy, gloom);
         _adapted = StillShot || SnapExposure ? exposure : Mathf.Lerp(_adapted, exposure, 1 - Mathf.Exp(-dt / 1.5f));
         SnapExposure = false;
         LightInfo = $"profile {LightProfiles.Dominant} sun {light.SunEnergy:0.00} sky {light.AmbientEnergy:0.00}×{light.SkyShare:0.00} canopy {Canopy:0.00} exposure ×{_adapted:0.00} (target {exposure:0.00}) base {_baseExposure:0.00}";
@@ -952,13 +1040,14 @@ public partial class Atmosphere : Node3D
         else
         {
             _beams.SetShaderParameter("light_direction", toSun);
-            _beams.SetShaderParameter("light_color", Sun.LightColor * Sun.LightEnergy);
+            _beams.SetShaderParameter("light_color", Sun.LightColor * Sun.LightEnergy * _saltRays * (SaltAtmosphere.On ? .35f : 1));
         }
         _camera3DHeight = cameraLocal.Y;
         // The scene origin's world xz folded to 65,536 m: the terrain folds each pixel's own world position (D181).
         RenderingServer.GlobalShaderParameterSet("terrain_fold", new Vector2((float)(originX - Math.Floor(originX / 65536) * 65536), (float)(originZ - Math.Floor(originZ / 65536) * 65536)));
         UpdateAirRays(toSun, cameraWorldX, cameraWorldZ, originX, originZ);
         UpdateHeightHaze(cameraLocal.Y);
+        Sun.LightVolumetricFogEnergy *= _saltRays; // (Salt & Timber's stronger sun: the air keeps its brightness)
         Sun.LightVolumetricFogEnergy *= MoonRayBoost; // (D182: the haze's moonlight, after the forest and air passes set it)
         Sun.LightVolumetricFogEnergy *= 1 - .85f * _sunCover; // (D201: no glare in the haze with the sun behind a cloud)
 
@@ -1050,6 +1139,13 @@ public partial class Atmosphere : Node3D
         _water.SetShaderParameter("sky_horizon", Grey(horizon) * day);
         _skyHorizon = Grey(horizon) * day;
         _water.SetShaderParameter("sky_zenith", Grey(zenith) * day);
+        if (!SaltAtmosphere.On) return;
+        // The colours of the sky that is drawn (a storm still greys and darkens them).
+        var salt = SaltAtmosphere.At(_saltElevation, 0);
+        // (storms: the deck drawn over that sky is Thornwake's, and so are the colours under it)
+        _skyHorizon = Grey(new Color(salt.Horizon.X, salt.Horizon.Y, salt.Horizon.Z)).Lerp(_skyHorizon, _storm);
+        _water.SetShaderParameter("sky_horizon", _skyHorizon);
+        _water.SetShaderParameter("sky_zenith", Grey(new Color(salt.Zenith.X, salt.Zenith.Y, salt.Zenith.Z)).Lerp(Grey(zenith) * day, _storm));
     }
 
     /// <summary>Experimental 2 waves are world-anchored: re-send the phases when the float origin moves.</summary>
@@ -1111,7 +1207,7 @@ public partial class Atmosphere : Node3D
         e.FogAerialPerspective = _baseAerial * (1 - .8f * r);
         // (D224: in heavy rain the veil covers the sky too — at 0.25 the fully fogged mountains stood out as grey shapes
         // against a lighter sky, Tom's dump 192318: "I still can see the mountain")
-        e.FogSkyAffect = .25f + .65f * Mathf.SmoothStep(.4f, 1f, r);
+        e.FogSkyAffect = (SaltAtmosphere.On ? 0 : .25f) + .65f * Mathf.SmoothStep(.4f, 1f, r);
         if (r <= .001f) return;
         // (D224, Tom: "I still can see the mountain behind me … more fog if it's heavy rain": a downpour ~1.6× thicker)
         // (measured at his dump 192318: 0.0026 in a downpour after the height haze — the mountain at ~600 m still clear)
@@ -1837,12 +1933,14 @@ public partial class Atmosphere : Node3D
         if (_beamQuad != null) _beamQuad.Visible = !on && GameSettings.LightBeams.Value > 0 && GameSettings.Clouds.Value > 0;
         if (!on) return;
         _air.SetShaderParameter("light_direction", toSun);
-        _air.SetShaderParameter("light_color", Sun.LightColor * Sun.LightEnergy * MoonAirBoost);
+        _air.SetShaderParameter("light_color", Sun.LightColor * Sun.LightEnergy * MoonAirBoost * _saltRays * (SaltAtmosphere.On ? .35f : 1));
         _air.SetShaderParameter("map_frame", new Vector4((float)(cameraWorldX - _airX), (float)(cameraWorldZ - _airZ), _airSize, 0));
         // The pass works on Godot's distance haze as it is this frame (its density: how much of each view is haze).
         var e = Environment;
         // (by the weather: the haze comes from the air load, whatever the Distance haze setting, which only fades the distance)
-        _air.SetShaderParameter("density", (RaysByWeather ? .00009f * Mathf.Lerp(.15f, 3.5f, _airLoad) : e.FogEnabled ? e.FogDensity : 0) * Dev("airdens", 1));
+        _air.SetShaderParameter("density", (RaysByWeather ? .00009f * Mathf.Lerp(.15f, 3.5f, _airLoad) : e.FogEnabled ? e.FogDensity : 0) * Dev("airdens", 1)
+            // (as thick below you however high you fly: with the weather's own density it was counted at the camera, and the land went white)
+            * (SaltAtmosphere.On && RaysByWeather ? Mathf.Max(Mathf.Exp(-Mathf.Max(_camera3DHeight - SeaLevel, 0) / 1400), .05f) : 1));
         // Environment contrast (D154): the pass is the haze, Godot's even fog keeps a thin remainder (its colour and
         // aerial perspective still blend the farthest land into the sky).
         _air.SetShaderParameter("own_haze", contrast && Dev("airown", 1) > 0 ? 1 : 0);
@@ -2156,7 +2254,7 @@ public partial class Atmosphere : Node3D
                 double t = layer / Math.Max(toSun.Y, .08);
                 double x = cx + toSun.X * t, z = cz + toSun.Z * t;
                 float n = SampleNoise(x, z) * .8f + .5f * .2f, edge = 1 - Coverage;
-                target = Mathf.SmoothStep(edge - .05f, edge + .2f, n) * (1 - .5f * _storm);
+                target = (_saltClouds ? Mathf.SmoothStep(edge + .04f, edge + .26f, SampleNoise(x, z)) : Mathf.SmoothStep(edge - .05f, edge + .2f, n)) * (1 - .5f * _storm);
             }
         }
         _sunCover = StillShot || SnapExposure ? target : Mathf.MoveToward(_sunCover, target, (float)delta / 1.5f);
@@ -2360,7 +2458,7 @@ public partial class Atmosphere : Node3D
         {
             // Light model 1: haze cool away from the sun, the sun's own colour scattered toward it, deep teal at night.
             Environment.FogLightColor = (fog1 * tint * light).Lerp(night1, _night * .85f);
-            Environment.FogSunScatter = scatter;
+            Environment.FogSunScatter = SaltAtmosphere.On ? .08f : scatter;
         }
         else
         {
@@ -2385,7 +2483,7 @@ public partial class Atmosphere : Node3D
             for (int x = 0; x < Tile; x++)
             {
                 float n = _noiseBase[y * Tile + x] / 255f * .8f + .5f * .2f;
-                float d = Mathf.SmoothStep(edge - .05f, edge + .2f, n);
+                float d = _saltClouds ? Mathf.SmoothStep(edge + .04f, edge + .26f, _noiseBase[y * Tile + x] / 255f) : Mathf.SmoothStep(edge - .05f, edge + .2f, n);
                 alpha[y * Tile + x] = (byte)(Mathf.Clamp(d, 0, 1) * 255);
             }
         var data = new byte[Tile * 3 * Tile * 3 * 4];

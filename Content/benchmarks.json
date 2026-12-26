@@ -196,6 +196,15 @@
   "suites": {
     "standard": { "name": "Standard (all scenes)", "scenarios": ["forest", "lake", "coast", "mountains", "flight"], "ablate": true },
     "quick": { "name": "Quick (forest and flight)", "scenarios": ["forest", "flight"], "ablate": false },
+    "atmosphere-style": {
+      "name": "Atmosphere: Thornwake's sky / Salt & Timber's (D310), A-B-A-B; the cloud scenes look into and through the deck",
+      "scenarios": ["forest", "lake", "flight", "cloud-broken-up", "cloud-valley-peaks"],
+      "variants": [
+        { "sky.atmosphere": 0 }, { "sky.atmosphere": 1 }, { "sky.atmosphere": 0 }, { "sky.atmosphere": 1 }
+      ],
+      "ablate": false,
+      "capture": false
+    },
     "vegetation": {
       "name": "Vegetation migration: dense forest standing and running, long view, streaming flight, woodland pack / plant library, A-B-A-B",
       "scenarios": ["forest", "forest-run", "lake", "flight"],

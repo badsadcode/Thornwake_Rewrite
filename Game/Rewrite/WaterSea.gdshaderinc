@@ -43,6 +43,7 @@ uniform vec2 wake_centre = vec2(1e9); // the wakes' source now (rings are only l
 // The sky's clouds (Sky.gdshader, shared by Atmosphere.cs), so the water reflects the real sky instead of a gradient.
 uniform sampler2D cloud_tex : filter_linear_mipmap, repeat_enable;
 uniform float cloud_period = 6000.0;
+uniform int salt_clouds = 0;       // 1: the cloud map and its curve are Salt & Timber's (D310)
 uniform float cloud_height = 1600.0;
 global uniform vec4 cloud_state;  // camera world xz + wind drift (wrapped), coverage, storm
 global uniform vec4 cloud_layers; // the cirrus and low layers' offsets
@@ -585,6 +586,7 @@ float obstacle_h(float a, float c, float fs, float t) { // t: a short cycled pha
 // side and darkening at night / in storms with the sky colours (Atmosphere.UpdateWaterSky).
 float sky_cloud(vec2 xz, float coverage) {
 	vec2 uv = xz / cloud_period;
+	if (salt_clouds == 1) return smoothstep(1.04 - coverage, 1.26 - coverage, texture(cloud_tex, uv).r) * step(0.001, coverage);
 	float n = texture(cloud_tex, uv).r * 0.8 + texture(cloud_tex, uv * 4.0 + vec2(0.31, 0.17)).g * 0.2;
 	float edge = 1.0 - coverage;
 	return smoothstep(edge - 0.05, edge + 0.2, n) * step(0.001, coverage);

@@ -4936,6 +4936,25 @@ Tom would not mind changing the art style to Salt & Timber's, "the same textures
   the grass has more frames over 33 ms in flight (39 against 17).
 * Seen in temperate forest, plains, desert, bayou, taiga, coast and lake.
 
+## D310 — Salt & Timber's atmosphere as a setting (2026-12-26)
+Tom: "Let's try salt and timber atmosphere clouds included." New setting *Sky → Atmosphere* (`sky.atmosphere`): Thornwake (default,
+untouched) or Salt & Timber; switches live. **Return point: `7251847`**.
+* Written anew after that game: `SaltAtmosphere.cs` (the sun's light through the air, light on clouds, cloud map, billow volume),
+  `SaltClouds.gdshaderinc` (the air's colour and the cloud march), `SkySaltTimber.gdshader` (sky), `SaltCloudsNear.gdshader` (the
+  same clouds in front of land and below you; Salt & Timber itself has them only behind).
+* Its exposure of the hour (dark noon, open night) is multiplied into the light instead of the tone mapping, so torches, fire, water
+  and every other amount of light in Thornwake keep their values. Plain AgX tones; Look's tones and the colour grading are off.
+* Kept from Thornwake: moon, stars, aurora, meteors, rainbows, storm deck, fronts, lightning, mist, light rays, weather's cloud cover.
+  Dropped under it: cirrus, halo, far cloud types, the cloud sea, cloud renderer settings.
+* One cloud map for everything: cloud shadows, beams, air rays, the sun behind a cloud and the water's reflections use the new map
+  (14 km period) and its curve. The air rays draw little haze over the open sky, whose air is already in it (they greyed the noon
+  blue), and their haze thins with the camera's height (land seen from above went white).
+* Measured (new suite *atmosphere-style*, Tom's settings, 1080p, RTX 3080, mean of two each, Thornwake → Salt & Timber): forest 42 → 58 fps,
+  lake 39 → 57, flight 50 → 64, looking up at broken cloud 50 → 106, valley and peaks 55 → 70. Partly because the same cover
+  setting puts less cloud in its sky.
+* Known: a faint step in tone at the horizon across clouds seen from inside the deck; nights are as black on the ground as
+  Thornwake's.
+
 ## Planned — Biomes, later phases
 Overlays (coast, riverbank, floodplain, cliffs), local terrain features (dunes, needle spires, ravines, boulder
 fields), large features before erosion (volcanoes, mesas/canyons, glacial valleys), atmosphere, gameplay hooks,

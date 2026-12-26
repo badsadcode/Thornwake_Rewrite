@@ -11,6 +11,7 @@ render_mode unshaded, blend_add, depth_test_disabled, depth_draw_never, cull_dis
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
 uniform sampler2D cloud_tex : filter_linear_mipmap, repeat_enable;
 uniform float cloud_period = 6000.0;
+uniform int salt_clouds = 0;       // 1: the cloud map and its curve are Salt & Timber's (D310)
 uniform float cloud_height = 1600.0;
 uniform vec3 light_direction = vec3(0.0, 1.0, 0.0); // world space, toward the sun or the moon
 uniform vec3 light_color : source_color = vec3(1.0, 0.95, 0.85); // includes the light's strength
@@ -39,6 +40,7 @@ float cloud_density(vec2 xz, float coverage) {
 	// (simulated weather: the map's cover, so beams fall where the cloud really breaks)
 	if (weather_frame.w > 0.5) coverage = mix(coverage, texture(weather_map, weather_frame.xy + (xz - cloud_state.xy) * weather_frame.z).r, 0.85);
 	vec2 uv = xz / cloud_period;
+	if (salt_clouds == 1) return smoothstep(1.06 - coverage, 1.22 - coverage, textureLod(cloud_tex, uv, 2.0).r); // (SkySaltTimber's deck, D310)
 	float n = textureLod(cloud_tex, uv, 2.0).r * 0.8 + textureLod(cloud_tex, uv * 4.0 + vec2(0.31, 0.17), 2.0).g * 0.2;
 	float edge = 1.0 - coverage;
 	return smoothstep(edge - 0.02, edge + 0.1, n); // a crisper edge than the sky's: gaps cut clear shafts

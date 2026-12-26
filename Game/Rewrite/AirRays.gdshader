@@ -20,6 +20,7 @@ uniform sampler2D air_map : filter_linear, repeat_disable; // r: ground height, 
 uniform vec4 map_frame = vec4(0.0, 0.0, 1.0, 0.0); // xy: the camera's offset from the map's centre (m), z: map size (m)
 uniform sampler2D cloud_tex : filter_linear_mipmap, repeat_enable;
 uniform float cloud_period = 6000.0;
+uniform int salt_clouds = 0;       // 1: the cloud map and its curve are Salt & Timber's (D310)
 uniform float cloud_base = 1500.0; // scene height of the cloud bases
 uniform float cloud_shade = 0.62;  // how much a cloud dims the sun, as the cloud shadows on the ground (setting)
 uniform vec3 light_direction = vec3(0.0, 1.0, 0.0); // world space, toward the sun
@@ -34,6 +35,7 @@ uniform float shade = 0.6;         // how much of the haze's light a mountain's 
 uniform int own_haze = 0;
 uniform vec3 fog_color = vec3(0.5, 0.55, 0.6); // the sky's light in the haze (Godot's fog light, linear)
 uniform float own_far = 10000.0;  // where the own haze has handed the distance over to Godot's fog (m)
+uniform float sky_haze = 1.0;      // the haze drawn over the open sky (less where the sky has its own air in it, D310)
 uniform float sky_affect = 0.25;   // the sky's own veil of haze (Godot's fog sky affect): the glow round the sun there
 uniform float gain = 1.0;          // sunlight in the haze (developer tuning)
 uniform int steps = 40;
@@ -89,6 +91,7 @@ void vertex() {
 float cloud_density(vec2 xz, float coverage) {
 	if (weather_frame.w > 0.5) coverage = mix(coverage, texture(weather_map, weather_frame.xy + (xz - cloud_state.xy) * weather_frame.z).r, 0.85);
 	vec2 uv = xz / cloud_period;
+	if (salt_clouds == 1) return smoothstep(1.06 - coverage, 1.22 - coverage, textureLod(cloud_tex, uv, 2.0).r); // (SkySaltTimber's deck, D310)
 	float n = textureLod(cloud_tex, uv, 2.0).r * 0.8 + textureLod(cloud_tex, uv * 4.0 + vec2(0.31, 0.17), 2.0).g * 0.2;
 	float edge = 1.0 - coverage;
 	return smoothstep(edge - 0.02, edge + 0.1, n);
@@ -140,7 +143,7 @@ void fragment() {
 	// Haze relative to the camera's height: `density` is what Godot's fog had here.
 	vec2 mc = map_frame.xy / map_frame.z + 0.5;
 	float ground_here = textureLod(air_map, clamp(mc, 0.0, 1.0), 0.0).r;
-	float scale = density / max(haze_shape(cam.y, ground_here), 1e-4);
+	float scale = density / max(haze_shape(cam.y, ground_here), 1e-4) * (depth < 1e-6 ? sky_haze : 1.0);
 
 	float jitter = fract(52.9829189 * fract(dot(FRAGCOORD.xy + (ray_temporal > 0.5 ? float(int(TIME * 60.0) % 16) * 5.588 : 0.0), vec2(0.06711056, 0.00583715))));
 	float transmit = 1.0, prev = 0.0, lit = 0.0, all_haze = 0.0, shadowed = 0.0;
