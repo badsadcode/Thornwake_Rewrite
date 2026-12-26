@@ -105,6 +105,12 @@
       "pitch": -0.12, "zoom": 8
     },
     {
+      "id": "forest-run",
+      "name": "Dense forest, running through it on the ground (streaming on foot)",
+      "move": "walk", "path": [[-5286.068, 4604.638], [-5426.0, 4744.0]], "altitude": 0, "speed": 7, "hour": 11.25,
+      "pitch": -0.03, "zoom": 6
+    },
+    {
       "id": "atmo-forest-walk", "name": "Temperate forest, morning walk (08:30)", "world": "patch32", "move": "walk",
       "path": [[-4705.8, 4410.6], [-4655.8, 4410.6]], "altitude": 0, "speed": 2.5, "hour": 8.5, "pitch": -0.05, "zoom": 6
     },
@@ -190,6 +196,15 @@
   "suites": {
     "standard": { "name": "Standard (all scenes)", "scenarios": ["forest", "lake", "coast", "mountains", "flight"], "ablate": true },
     "quick": { "name": "Quick (forest and flight)", "scenarios": ["forest", "flight"], "ablate": false },
+    "vegetation": {
+      "name": "Vegetation migration: dense forest standing and running, long view, streaming flight, woodland / species pack, A-B-A-B",
+      "scenarios": ["forest", "forest-run", "lake", "flight"],
+      "variants": [
+        { "detail.tree_models": 0 }, { "detail.tree_models": 1 }, { "detail.tree_models": 0 }, { "detail.tree_models": 1 }
+      ],
+      "ablate": false,
+      "capture": false
+    },
     "treedetail": {
       "name": "Tree detail A/B (forest and lake: full-detail trees 80 / 140 / 220 m, tree shadows simplified / detailed)",
       "scenarios": ["forest", "lake"],

@@ -6,7 +6,7 @@
 * `sheet.py out.jpg cols width label=path …` — a labelled contact sheet of screenshots.
 * `fdiff.py dir out.jpg` — what changes between burst frames (shot.png, shot-1.png, …); prints the mean change per band.
 
-Typical capture (Godot 4.7.2 console in `.tools/godot/…`):
+Typical capture (Godot 4.8 console in `.tools/godot/…`):
 `watchrun.sh out/log.txt $G --path . res://Game/Rewrite/WorldLab.tscn -- --window=1600x900 <Reproduce args> <test --set …> --world-shot=out/shot.png --shot-live --wait=4`
 * Put test `--set=` AFTER a dump's Reproduce arguments (later wins). `--ray-dev=key=v` goes FIRST.
 * Useful flags: `--extra-yaws=a,b` (+ `--extra-every=s` for bursts), `--face-sun`, `--shot-clock` (clock runs),

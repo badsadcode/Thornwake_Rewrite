@@ -4888,6 +4888,19 @@ setting *Near tree shadows → models close by, cards beyond*): a near cell's sh
   many nodes (may help streaming hitches), C# on .NET 10 (SDK 10.0.405 is installed; the project targets net8.0 and
   Godot.NET.Sdk 4.7.2). Not tried. An upgrade is its own task: on a copy, benchmark before/after, 4.7.2 kept as the return point.
 
+## D307 — Godot 4.8 and .NET 10 (2026-12-26)
+Tom: "I think it's time to move the project to Godot 4.8." From Godot 4.7.2 / net8.0 to 4.8 / net10.0 (4.8's GodotSharp is
+net10.0 only), as a step of its own, before the vegetation migration, so its effect can be told apart. **Return point: `bf48548`**
+(4.7.2; `.tools/godot/Godot_v4.7.2...` still runs it).
+* No game code changed: nothing the game uses broke between 4.7 and 4.8. Project files, launchers (they look in
+  `.tools/godot/Godot_v4.8-stable_mono_win64`, then `F:/Godot4.8`), export presets and tools point at 4.8. The export
+  templates' folder now carries the version (`.tools/templates-4.8`): the old unversioned one would have packed a 4.8
+  project with 4.7.2 templates without a word. The 4.8 templates are not installed yet: needed before the next Preview build.
+* **Worlds unchanged**: all 124 headless tests pass on .NET 10 (4,521,420 checks), every frozen terrain fingerprint among them.
+* New suite *vegetation* in `Content/benchmarks.json` (forest, running through a forest, lake, flight; tree models A-B-A-B).
+  Tom's settings, 1080p, RTX 3080, woodland trees, mean of two runs, 4.7.2 → 4.8: forest 33.1 → 33.2 fps; forest-run 39.4 →
+  40.2; lake 32.2 → 33.2; flight 38.5 → 39.6. No shader errors; the same 15 compiler warnings.
+
 ## Planned — Biomes, later phases
 Overlays (coast, riverbank, floodplain, cliffs), local terrain features (dunes, needle spires, ravines, boulder
 fields), large features before erosion (volcanoes, mesas/canyons, glacial valleys), atmosphere, gameplay hooks,

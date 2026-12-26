@@ -3,10 +3,10 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
 $dotnet = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'
-if (-not (Test-Path -LiteralPath $dotnet)) { throw 'Install a .NET 8 or 9 SDK for development. Players do not need it.' }
+if (-not (Test-Path -LiteralPath $dotnet)) { throw 'Install the .NET 10 SDK for development. Players do not need it.' }
 $env:PATH = (Split-Path -Parent $dotnet) + ';' + $env:PATH
 & (Join-Path $PSScriptRoot 'bootstrap.ps1')
-$engine = Join-Path $root '.tools\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64_console.exe'
+$engine = Join-Path $root '.tools\godot\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64_console.exe'
 New-Item -ItemType Directory -Force -Path 'artifacts','dist\Thornwake-Windows' | Out-Null
 & $dotnet restore Thornwake.csproj
 if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }

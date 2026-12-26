@@ -7,7 +7,8 @@ rem   default: this PC (127.0.0.1:7777), 11 bots (12 players with the host), tog
 rem   spread 3000: each bot in a place of its own 3 km out (12 areas for the host to run).
 setlocal
 cd /d "%~dp0"
-set "engine=%~dp0.tools\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64_console.exe"
+set "engine=%~dp0.tools\godot\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64_console.exe"
+if not exist "%engine%" set "engine=F:\Godot4.8\Godot_v4.8-stable_mono_win64_console.exe"
 if not exist "%engine%" (
   echo Project Godot engine not found. Run tools\bootstrap.ps1 first.
   pause

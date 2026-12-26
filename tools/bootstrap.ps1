@@ -1,4 +1,4 @@
-param([string]$Version = '4.7.2')
+param([string]$Version = '4.8')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $toolDir = Join-Path $root '.tools'
@@ -9,7 +9,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $engineDir "Godot_v$Version-stable_m
     Invoke-WebRequest -Uri "https://github.com/godotengine/godot/releases/download/$Version-stable/Godot_v$Version-stable_mono_win64.zip" -OutFile $archivePath
     Expand-Archive -LiteralPath $archivePath -DestinationPath (Join-Path $toolDir 'godot') -Force
 }
-$templatesDir = Join-Path $toolDir 'templates'
+$templatesDir = Join-Path $toolDir "templates-$Version"
 New-Item -ItemType Directory -Force -Path $templatesDir | Out-Null
 if (-not (Test-Path -LiteralPath (Join-Path $templatesDir 'windows_release_x86_64.exe'))) {
     $archivePath = Join-Path $toolDir 'templates.zip'

@@ -4,7 +4,7 @@ This repository contains the existing Thornwake Godot 4.5.1 / C# project, its au
 
 ## Developing from a clone
 
-Keep the existing `README.md` for gameplay and project information. On Windows, install the .NET 9 SDK (the core test executable targets net9.0; the Godot project targets net8.0). Run the existing `tools/bootstrap.ps1` to restore the locally downloaded Godot 4.5.1 .NET editor and export templates into `.tools/`. This is also required by the local Godot package source in `NuGet.Config` and the test launchers. Then run:
+Keep the existing `README.md` for gameplay and project information. On Windows, install the .NET 10 SDK (the Godot project and the tests target net10.0). Run the existing `tools/bootstrap.ps1` to restore the locally downloaded Godot 4.5.1 .NET editor and export templates into `.tools/`. This is also required by the local Godot package source in `NuGet.Config` and the test launchers. Then run:
 
 ```powershell
 dotnet restore Thornwake.csproj

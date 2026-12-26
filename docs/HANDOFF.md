@@ -8,6 +8,7 @@ Written for the next conversation (the previous one ran out of context). Everyth
   place on any NaN); the falling water no longer shows through the river above the lip; *Falling water's body → with depth*
   (a back sheet joined at the sides, spray along the sides and the lip). River currents pushing the player: a plan in
   `docs/WATER_REWORK_PLAN.md`, waiting for Tom. Tom: rivers first, then where kinds meet, lakes, the sea.
+* **Engine: Godot 4.8, .NET 10** since D307 (return point for 4.7.2: `bf48548`; export templates for 4.8 not installed yet).
 * **Since build 142** (on `main`): *Tree models* setting (D303: Tom's Light species packs in `Assets/Trees`, woodland pack
   still the default — lighter far away, much heavier inside dense forest, cause not found yet); performance measured and
   *Mid-distance tree shadows → sun-facing cards* (D304, +2.5 fps in forest). *Clouds in the sky → quarter resolution* (D305,

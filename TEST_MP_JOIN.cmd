@@ -3,7 +3,8 @@ rem Multiplayer test (GAMEPLAY_DESIGN.md 14.0): join a host.
 rem Usage: TEST_MP_JOIN.cmd [address[:port]] [name]   (default: this PC, 127.0.0.1:7777, name Guest)
 setlocal
 cd /d "%~dp0"
-set "engine=%~dp0.tools\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe"
+set "engine=%~dp0.tools\godot\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64.exe"
+if not exist "%engine%" set "engine=F:\Godot4.8\Godot_v4.8-stable_mono_win64.exe"
 if not exist "%engine%" (
   echo Project Godot engine not found. Run tools\bootstrap.ps1 first.
   pause
