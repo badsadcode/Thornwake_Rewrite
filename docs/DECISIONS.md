@@ -4901,6 +4901,41 @@ net10.0 only), as a step of its own, before the vegetation migration, so its eff
   Tom's settings, 1080p, RTX 3080, woodland trees, mean of two runs, 4.7.2 → 4.8: forest 33.1 → 33.2 fps; forest-run 39.4 →
   40.2; lake 32.2 → 33.2; flight 38.5 → 39.6. No shader errors; the same 15 compiler warnings.
 
+## D308 — The plant library: Salt & Timber's trees and how it draws them (2026-12-26)
+Tom: modernize trees, vegetation, LOD, rendering and physical interactions with Salt & Timber as the reference; leave water,
+terrain deformation and digging alone; performance first. The comparison, point by point: `docs/VEGETATION_MIGRATION.md`.
+*Tree models → plant library* (setting; the default stays the woodland pack until Tom decides). **Return point: `8c51a00`**, or the setting.
+* 28 trees exported by BadVeggies (`Assets/Plants`, files only; recipes of the added ones in `recipes/`), one mesh, material
+  and draw per level. The code is written anew (`PlantLibrary`, `PlantField`, `PlantPieces`, `TreePlant*.gdshader`).
+* 64 m cells drawn through the RenderingServer without nodes; each tree picks its own level in the vertex shader (a whole
+  128 m cell used to be detailed when it touched the ring). Near shadows by the lightest model, farther ones by D304's cards.
+  Impostors kept (theirs cost more triangles), baked from the new models.
+* Felling: one instance zeroed, not a cell rebuilt; the notch in the wood, the crown bending on the ground, the tree's own logs.
+  The host's rules, saves and multiplayer messages are the same.
+* No two trees quite the same shade, by the tree's turn, so its impostor has the same one.
+* Branches reach the ground, so the camera can stand inside a crown and see only black: leaves within 1-3 m of it dissolve
+  (their shadow stays).
+* Measured (suite *vegetation*, Tom's settings, 1080p, RTX 3080, woodland → library, mean of two each): forest 33.5 → 39.2 fps
+  (GPU 29.0 → 24.7 ms, triangles 22.0 → 12.6 M, draws 5349 → 6999), running through it 40.3 → 44.4, lake 33.4 → 37.4,
+  low flight 39.9 → 47.2 (frames over 33 ms: 37 → 17). Video memory the same within the noise, main memory 0-60 MB less. Draw
+  calls go up in forest and at the lake (smaller cells); CPU rendering up 0.4 ms there: the GPU is the limit. The worst
+  streaming frames in flight are ground collision, as before.
+* Checked: `--gameplay-test` (all of the felling), `--save-test`, `--collision-test`. The gameplay test's campfire steps fail for a
+  reason of their own: it still asks to make a campfire, which has been placed as a building piece since D121.
+* Not done: Salt & Timber's forest layout (kinds together, light-loving ones at the edges): for new worlds only, as an option.
+
+## D309 — Salt & Timber's look as settings: ground, stone, grass, tones (2026-12-26)
+Tom would not mind changing the art style to Salt & Timber's, "the same textures". All settings, defaults unchanged:
+* *Ground textures → Salt & Timber*: its grass, forest floor, rock and gravel on Thornwake's ground, in the biomes' colours, and its
+  stone on the rocks. The sandstone's broad white bands are kept at a quarter (over a boulder they read as smears).
+* *Grass and plants → Salt & Timber*: its small plants as meshes. All tufts to the full grass distance cost 5 ms in a forest;
+  half of them (they are twice as wide as the sprites) to 40 % of the distance cost nothing measurable; the ground's own
+  grass carries on beyond.
+* *Look → Salt & Timber*: AgX tones (white 8, contrast 1.45, exposure ×1.5, saturation 1.14). Free.
+* Measured (suite *salttimber*, each part on top of the library trees): forest 38.2-39.4 fps, flight 46.4-47.5, all within the noise;
+  the grass has more frames over 33 ms in flight (39 against 17).
+* Seen in temperate forest, plains, desert, bayou, taiga, coast and lake.
+
 ## Planned — Biomes, later phases
 Overlays (coast, riverbank, floodplain, cliffs), local terrain features (dunes, needle spires, ravines, boulder
 fields), large features before erosion (volcanoes, mesas/canyons, glacial valleys), atmosphere, gameplay hooks,
