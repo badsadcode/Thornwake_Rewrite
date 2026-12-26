@@ -164,12 +164,32 @@ public sealed class LocalWater
     /// <summary>Keep the window centred on (x, z): moves it in whole chunks when the point leaves the middle.</summary>
     public void Follow(double x, double z)
     {
-        long cx = (long)Math.Floor(x / ChunkSize) - WindowChunks / 2, cz = (long)Math.Floor(z / ChunkSize) - WindowChunks / 2;
-        if (_placed && Math.Abs(cx - OriginChunkX) <= 1 && Math.Abs(cz - OriginChunkZ) <= 1) return;
-        MoveTo(cx, cz);
+        if (WantsMove(x, z, out long cx, out long cz)) MoveTo(cx, cz);
     }
 
-    private void MoveTo(long ox, long oz)
+    /// <summary>True once the window has been placed somewhere.</summary>
+    public bool Placed => _placed;
+
+    /// <summary>Whether <see cref="Follow"/> would move the window for (x, z), and to where (its minimum corner chunk).</summary>
+    public bool WantsMove(double x, double z, out long cx, out long cz)
+    {
+        cx = (long)Math.Floor(x / ChunkSize) - WindowChunks / 2; cz = (long)Math.Floor(z / ChunkSize) - WindowChunks / 2;
+        return !_placed || Math.Abs(cx - OriginChunkX) > 1 || Math.Abs(cz - OriginChunkZ) > 1;
+    }
+
+    /// <summary>The chunks a window at (ox, oz) needs that the present one does not hold.</summary>
+    public List<(long X, long Z)> MissingChunks(long ox, long oz)
+    {
+        var list = new List<(long, long)>();
+        for (long z = oz; z < oz + WindowChunks; z++)
+            for (long x = ox; x < ox + WindowChunks; x++)
+                if (!_placed || !InWindow(x, z)) list.Add((x, z));
+        return list;
+    }
+
+    /// <summary>Move the window to a corner chunk with ground loaded beforehand (on a worker thread, D311); any chunk missing
+    /// from <paramref name="loaded"/> is loaded here.</summary>
+    public void MoveTo(long ox, long oz, IReadOnlyDictionary<(long, long), ChunkGround>? loaded = null)
     {
         var floor = new float[Side * Side]; var depth = new float[Side * Side]; var sink = new bool[Side * Side]; var level = new float[Side * Side]; var edited = new bool[Side * Side]; var seaCells = new bool[Side * Side];
         var left = new float[Side * Side]; var right = new float[Side * Side]; var up = new float[Side * Side]; var down = new float[Side * Side];
@@ -204,7 +224,7 @@ public sealed class LocalWater
                 long gx = ox + wx, gz = oz + wz;
                 long px = gx - OriginChunkX, pz = gz - OriginChunkZ;
                 bool kept = _placed && px >= 0 && px < WindowChunks && pz >= 0 && pz < WindowChunks;
-                ChunkGround? ground = kept ? null : _load(gx, gz);
+                ChunkGround? ground = kept ? null : loaded != null && loaded.TryGetValue((gx, gz), out var ready) ? ready : _load(gx, gz);
                 _dormant.Remove((gx, gz), out var resumed);
                 for (int j = 0; j < ChunkCells; j++)
                     for (int i = 0; i < ChunkCells; i++)

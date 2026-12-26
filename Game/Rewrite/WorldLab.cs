@@ -858,7 +858,7 @@ public partial class WorldLab : Node3D
         if (!force && Math.Abs(x - _originX) < 1536 && Math.Abs(z - _originZ) < 1536) return;
         var shift = new Vector3((float)(_originX - ox), 0, (float)(_originZ - oz));
         _originX = ox; _originZ = oz;
-        _player.Position += shift;
+        _player.Position += shift; _stepFrom += shift; _stepTo += shift;
         _wakes.Shift(shift);
         _streamer.Rebase(ox, oz);
         _water.Rebase(ox, oz);
@@ -1071,7 +1071,23 @@ public partial class WorldLab : Node3D
 
     private Vector3 _lastGoodPosition;
 
+    // Movement happens in 60 steps a second whatever the frame rate. Drawn as it is, near (not at) 60 fps the view stood still
+    // for a frame and then jumped two steps, several times a second: far clouds and water seemed to hang back and catch up
+    // (Tom, D311). So the player's body and the camera are drawn between the last two steps, a sixtieth of a second behind.
+    private Vector3 _stepFrom, _stepTo;
+
+    /// <summary>From the player's position to where it is drawn this frame (zero if something else has placed the player).</summary>
+    private Vector3 DrawnOffset() => _player.Position == _stepTo
+        ? (_stepFrom - _stepTo) * (1 - Mathf.Clamp((float)Engine.GetPhysicsInterpolationFraction(), 0, 1)) : Vector3.Zero;
+
     public override void _PhysicsProcess(double delta)
+    {
+        _stepFrom = _player.Position;
+        PhysicsStep(delta);
+        _stepTo = _player.Position;
+    }
+
+    private void PhysicsStep(double delta)
     {
         if (_sampler == null || _holding) return;
         if (_bench != null) { _player.Velocity = Vector3.Zero; return; } // the benchmark places the player itself
@@ -1299,11 +1315,14 @@ public partial class WorldLab : Node3D
     private void UpdateCamera()
     {
         _pivot.Rotation = new Vector3(_pitch, _yaw, 0);
+        var drawn = DrawnOffset();
+        _me.Position = drawn;
+        drawn += _player.Position;
         if (FirstPerson)
         {
             // At the eyes, a little in front of the face; the body faces where you look.
             var forward = new Vector3(-Mathf.Sin(_yaw), 0, -Mathf.Cos(_yaw));
-            _pivot.Position = _player.Position + Vector3.Up * 1.64f + forward * .12f;
+            _pivot.Position = drawn + Vector3.Up * 1.64f + forward * .12f;
             _arm.SpringLength = 0;
             _me.Facing = _yaw + Mathf.Pi;
         }
@@ -1314,7 +1333,7 @@ public partial class WorldLab : Node3D
             _shoulder = Mathf.Lerp(_shoulder, aiming ? .7f + .35f * _aimFocus : 0, .15f);
             var right = new Vector3(Mathf.Cos(_yaw), 0, -Mathf.Sin(_yaw));
             _shoulderSideSmooth = Mathf.Lerp(_shoulderSideSmooth, _shoulderSide, .15f); // (V: the other shoulder)
-            _pivot.Position = _player.Position + Vector3.Up * (_crouch ? 1.2f : 1.55f) + right * _shoulder * _shoulderSideSmooth;
+            _pivot.Position = drawn + Vector3.Up * (_crouch ? 1.2f : 1.55f) + right * _shoulder * _shoulderSideSmooth;
             // Aiming (right mouse with the bow): in close behind the shoulder.
             _arm.SpringLength = Mathf.Lerp(_arm.SpringLength, Mathf.Lerp(_zoom, Mathf.Min(_zoom, 2.2f), _aimFocus), .2f);
         }
@@ -1599,6 +1618,7 @@ public partial class WorldLab : Node3D
         // (footstep splashes on wet ground and in shallow water, D215)
         _me.Footfall += foot => _atmosphere.FootSplash(foot, _footWater);
         _player.AddChild(_me);
+        Engine.PhysicsJitterFix = 0; // (it bends the steps' timing, which the drawing between steps needs exact)
         _me.Torch.Lit = OS.GetCmdlineUserArgs().Contains("--torch");
         if (_shotPath != null && DisplayServer.GetName() != "headless") DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.NoFocus, true);
         AddChild(_player);

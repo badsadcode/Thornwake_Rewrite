@@ -4955,6 +4955,18 @@ untouched) or Salt & Timber; switches live. **Return point: `7251847`**.
 * Known: a faint step in tone at the horizon across clouds seen from inside the deck; nights are as black on the ground as
   Thornwake's.
 
+## D311 — Freezes and uneven steps while moving removed
+Tom: water and clouds move strangely. Measured in flight over his mountain world: a freeze of about 100 ms roughly every 0.6 s
+(27 in 17 s), and frames with no movement followed by a double step.
+* The local water simulation sampled the ground of its new chunks on the main thread each time the player crossed two chunks. It is
+  now sampled on worker threads and handed over when ready (`LocalWaterView.FollowPlayer`). If the ground was dug meanwhile, it is
+  sampled again on the main thread, as before.
+* The player's body and the camera are drawn between the last two physics steps (`WorldLab.DrawnOffset`), 1/60 s behind.
+* Result, same flight: 54 -> 60 fps, no long frames while moving, no frames without movement.
+
+This is not the back-and-forth sliding Tom described: that was not reproduced in recordings. The sea's ripple layers do run in
+opposite directions (some upwind), so the surface sloshes in place; the new water must send every layer downwind.
+
 ## Planned — Biomes, later phases
 Overlays (coast, riverbank, floodplain, cliffs), local terrain features (dunes, needle spires, ravines, boulder
 fields), large features before erosion (volcanoes, mesas/canyons, glacial valleys), atmosphere, gameplay hooks,

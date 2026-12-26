@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Godot;
 using Thornwake.Hydraulics;
 using Thornwake.WorldGen;
@@ -29,6 +31,7 @@ public partial class LocalWaterView : Node3D
     {
         foreach (var mesh in _meshes.Values) mesh.QueueFree();
         _meshes.Clear(); _pending.Clear(); _order.Clear();
+        _moving = null;
         _material = material; _originX = originX; _originZ = originZ; _sampler = sampler;
         // Drawn before the water (both are transparent passes), so the film never multiplies over a water surface.
         _wetMaterial ??= new ShaderMaterial { Shader = GD.Load<Shader>("res://Game/Rewrite/WetGround.gdshader"), RenderPriority = -1 };
@@ -48,9 +51,38 @@ public partial class LocalWaterView : Node3D
     public void Step(float dt, double playerX, double playerZ)
     {
         if (Sim == null || !GameSettings.WaterSimulation.On) return;
-        Sim.Follow(playerX, playerZ);
+        FollowPlayer(playerX, playerZ);
+        if (!Sim.Placed) return;
         Sim.Step(dt * .5f); Sim.Step(dt * .5f);
         foreach (var chunk in Sim.TakeDirty()) if (_pending.Add(chunk)) _order.Enqueue(chunk);
+    }
+
+    private Task<Dictionary<(long, long), ChunkGround>>? _moving;
+    private long _moveX, _moveZ, _moveEdits;
+
+    /// <summary>
+    /// The simulated window follows the player with its new ground sampled on a worker thread: on the main thread this
+    /// froze the game for ~100 ms every time the player crossed two chunks (D311). It arrives a few frames later; the
+    /// window reaches four chunks past the player, so that is not seen.
+    /// </summary>
+    private void FollowPlayer(double x, double z)
+    {
+        if (_moving is { IsCompleted: true } done)
+        {
+            _moving = null;
+            // (dug while it was sampling: that ground may be old, so sample it again here)
+            Sim!.MoveTo(_moveX, _moveZ, done.IsCompletedSuccessfully && _moveEdits == _sampler!.Edits.Version ? done.Result : null);
+        }
+        if (_moving != null || !Sim!.WantsMove(x, z, out _moveX, out _moveZ)) return;
+        var chunks = Sim.MissingChunks(_moveX, _moveZ);
+        var sampler = _sampler!;
+        _moveEdits = sampler.Edits.Version;
+        _moving = Background.Run(() =>
+        {
+            var ground = new ConcurrentDictionary<(long, long), ChunkGround>();
+            Parallel.ForEach(chunks, new ParallelOptions { MaxDegreeOfParallelism = 3 }, c => ground[c] = LocalWater.FromSampler(sampler, c.X, c.Z));
+            return new Dictionary<(long, long), ChunkGround>(ground);
+        });
     }
 
     public override void _Process(double delta)
