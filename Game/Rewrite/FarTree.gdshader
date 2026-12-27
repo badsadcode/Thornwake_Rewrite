@@ -2,11 +2,9 @@
 // silhouette in the tree's crown colour: a stepped cone for conifers, a lumpy round crown on a trunk otherwise.
 // Per instance (MultiMesh custom data): rgb = crown colour (linear), a = 1 for conifers.
 shader_type spatial;
-render_mode skip_vertex_transform, cull_disabled, diffuse_burley, specular_disabled;
+render_mode skip_vertex_transform, cull_disabled;
 
-global uniform float leaf_translucency;
-global uniform vec4 sun_glow;
-global uniform vec3 sun_dir_world;
+#include "res://Game/Rewrite/Common.gdshaderinc"
 #define TREE_NO_LOD_ROLE // (no detailed ↔ lighter hand-over here: no instance uniform)
 #include "res://Game/Rewrite/TreeFade.gdshaderinc"
 varying vec3 card_world;
@@ -21,7 +19,8 @@ void vertex() {
 	crown = INSTANCE_CUSTOM.rgb;
 	conifer = INSTANCE_CUSTOM.a;
 	vec3 origin = MODEL_MATRIX[3].xyz;
-	seed = fract(origin.x * 0.137 + origin.z * 0.291);
+	vec2 stands = mod(origin.xz + world_origin, 1024.0);
+	seed = fract(stands.x * 0.13671875 + stands.y * 0.291015625);
 	float height = length(MODEL_MATRIX[1].xyz);
 	float width = height * mix(0.62, 0.42, conifer);
 	vec3 to_camera = CAMERA_POSITION_WORLD - origin;
@@ -72,11 +71,10 @@ void fragment() {
 	ALPHA = max(inside, trunk);
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	ALBEDO = colour;
-	BACKLIGHT = colour * vec3(0.9, 1.08, 0.55) * leaf_translucency * 0.6;
-	{
-		vec3 view_ray = normalize(card_world - CAMERA_POSITION_WORLD);
-		float forward = pow(clamp(dot(view_ray, sun_dir_world), 0.0, 1.0), 5.0);
-		EMISSION += colour * vec3(0.95, 1.1, 0.5) * sun_glow.rgb * forward * leaf_translucency * 0.32 * 0.6;
-	}
-	ROUGHNESS = 0.95;
+	ROUGHNESS = 0.9;
+	SPECULAR = 0.05;
 }
+
+#define LIT_WORLD card_world
+#define LIT_LEAF 0.6
+#include "res://Game/Rewrite/Light.gdshaderinc"

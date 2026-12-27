@@ -2,7 +2,7 @@
 // needs no hand-overs. The axe's notch is painted into the wood; the crown lags behind the trunk as it falls (sag) and
 // is pressed flat on the ground instead of standing in it; at the end the crown dissolves into its leaves.
 shader_type spatial;
-render_mode cull_back, specular_disabled;
+render_mode cull_back;
 #include "res://Game/Rewrite/TreePlant.gdshaderinc"
 uniform mat4 place = mat4(1.0);      // the piece in the standing tree (tree space, unscaled)
 uniform vec3 cut = vec3(0.0);        // middle of the cut, tree space
@@ -60,7 +60,10 @@ void fragment() {
 		} else if (side < 0.0 && abs(p.y - notch.w * 0.6) < notch.w * 0.16 * step(1.0 - back_cut, 1.0 - abs(across) * 0.9) * step(0.001, back_cut)) colour = vec3(0.2, 0.11, 0.055);
 	}
 	ALBEDO = colour;
-	ROUGHNESS = 0.93;
-	BACKLIGHT = colour * vec3(0.9, 1.08, 0.55) * leaf_translucency * leaf;
-	EMISSION = plant_glow(colour, world_position, CAMERA_POSITION_WORLD) * leaf;
+	ROUGHNESS = mix(0.9, 0.62, leaf);
+	SPECULAR = mix(0.18, 0.05, leaf);
 }
+
+#define LIT_WORLD world_position
+#define LIT_LEAF leaf
+#include "res://Game/Rewrite/Light.gdshaderinc"

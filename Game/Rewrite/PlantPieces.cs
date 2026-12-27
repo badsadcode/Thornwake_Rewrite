@@ -29,7 +29,7 @@ public sealed class PlantPieces
     /// <summary>The pieces for a tree slot; null when its trees are not from the library (or have no pieces).</summary>
     public static PlantPieces? Of(int species)
     {
-        if (!PlantLibrary.Active || species < 0 || species >= Vegetation.Species.Length || PlantLibrary.Model(species) is not { } model) return null;
+        if (species < 0 || species >= Vegetation.Species.Length || PlantLibrary.Model(species) is not { } model) return null;
         if (Known.TryGetValue(species, out var known)) return known;
         string path = $"{PlantLibrary.Folder}{model.Name}_Chopped.glb";
         if (!ResourceLoader.Exists(path)) return Known[species] = null;

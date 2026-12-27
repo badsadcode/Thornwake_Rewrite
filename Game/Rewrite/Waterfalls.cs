@@ -102,7 +102,7 @@ public sealed class FallSet
 /// Falling water at the world's waterfalls (D285): a curtain from just above the lip down to the pool — falling freely from
 /// the lip, sliding down the rock wherever the rock lies higher — streaked and churning (WaterFall.gdshader), white water
 /// spreading on the pool at its foot, and mist rising there. Built on worker threads for the falls within a few kilometres,
-/// moved with the scene's origin. Off with *Waterfalls → river sheet (build 137)*.
+/// moved with the scene's origin.
 /// </summary>
 public sealed class WaterfallView
 {
@@ -116,7 +116,6 @@ public sealed class WaterfallView
     private double _originX = double.NaN, _originZ, _lastX = double.NaN, _lastZ;
     private static ShaderMaterial? _curtain, _foam;
     private static Material? _mistMaterial;
-    private int _spray = GameSettings.Spray.Index, _body = GameSettings.WaterfallBody.Index;
 
     public WaterfallView(Node3D parent) { _parent = parent; }
 
@@ -125,13 +124,9 @@ public sealed class WaterfallView
 
     public void Update(TerrainSampler terrain, double camX, double camZ, double originX, double originZ)
     {
-        bool on = GameSettings.Waterfalls.Index == 1;
-        if (_spray != GameSettings.Spray.Index || _body != GameSettings.WaterfallBody.Index)
-        { _spray = GameSettings.Spray.Index; _body = GameSettings.WaterfallBody.Index; Clear(); _building.Clear(); _lastX = double.NaN; }
-        if (_for != terrain || !on)
+        if (_for != terrain)
         {
             Clear(); _building.Clear(); _lastX = double.NaN;
-            if (!on) { _for = null; return; }
             _for = terrain; _falls = null;
             _finding = Task.Run(() => FallSet.For(terrain.Plan));
         }
@@ -236,7 +231,6 @@ public sealed class WaterfallView
             return true;
         }
         bool faces = terrain.Plan.FallLips is { Faces: true };
-        bool body = GameSettings.WaterfallBody.Index == 1;
         var steps = new List<double> { -Upstream };
         {
             double h = -Upstream, y = lipLevel;
@@ -347,7 +341,6 @@ public sealed class WaterfallView
         // D302 (Tom: "From the sides, it looks like a flat sheet"): with depth, a second sheet behind the first — back toward the
         // rock by up to a tenth of the width (0.6–3 m), growing from the lip as the water spreads, never behind the face — and the
         // two joined along the sides, so from the side the falling water is a band, not a line.
-        if (body)
         {
             int front = cols * rows;
             double thickMax = Math.Clamp(f.Width * .1, .6, 3);
@@ -467,58 +460,8 @@ public sealed class WaterfallView
             foam.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, a);
         }
         node.AddChild(new MeshInstance3D { Mesh = foam, MaterialOverride = _foam, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        GpuParticles3D mist;
-        if (Spray.On)
-        {
-            // Billowing spray (D292): rolling up at the foot and drifting downstream; finer spray off the face of a high fall.
-            float h = (float)fall.Height, w = m.Width;
-            var frame = new Basis(new Vector3((float)fall.Dz, 0, (float)-fall.Dx), Vector3.Up, new Vector3((float)fall.Dx, 0, (float)fall.Dz));
-            mist = Spray.Emitter(new Vector3(Math.Max(1.5f, w * .45f), .5f, 1.5f + h * .02f), new Vector3(0, 1, .7f), 40,
-                1.2f + h * .03f, 2.5f + h * .07f, 2.2f + w * .04f + h * .05f, 3.5f + w * .08f + h * .12f, 2.4f, Math.Clamp(3.5f + h * .03f, 3.5f, 7),
-                Math.Clamp((int)(10 + w * 1.6f + h * 1.2f), 12, 180), .25f, .5f, Spray.Tint, "soft_cloud");
-            mist.Basis = frame;
-            mist.Position = m.Foot + Vector3.Up * .8f;
-            node.AddChild(mist);
-            if (h > 8)
-            {
-                var off = Spray.Emitter(new Vector3(Math.Max(1, w * .45f), h * .28f, .6f), new Vector3(0, -.2f, 1), 25, .6f, 1.8f,
-                    .9f + w * .02f, 1.8f + w * .04f + h * .02f, 2, 2.6f, Math.Clamp((int)(h * .8f + w * .6f), 8, 90), -.4f, .35f, Spray.Tint, "fine_droplets");
-                off.Basis = frame;
-                off.Position = m.Face;
-                node.AddChild(off);
-                // D302 (Tom: "cover the sides of the waterfall ... at the top, add some of that mist and splashes"): with depth,
-                // spray veiling the falling water's sides all the way down, and fine spray thrown off where it bends over the lip.
-                if (GameSettings.WaterfallBody.Index == 1)
-                {
-                    float half = (m.Left + m.Right) * .5f - .5f, th = (float)Math.Clamp(w * .1, .6, 3);
-                    foreach (float side in new[] { -1f, 1f })
-                    {
-                        var veil = Spray.Emitter(new Vector3(.9f, h * .36f, .6f + th * .5f), new Vector3(side * .8f, -.3f, .4f), 30, .4f, 1.3f,
-                            .8f + h * .01f, 1.6f + h * .025f, 1.8f, 2.6f, Math.Clamp((int)(h * .7f), 10, 70), -.5f, .32f, Spray.Tint, "fine_droplets");
-                        veil.Basis = frame;
-                        veil.Position = m.Face + frame.X * side * (half + .3f) - frame.Z * (th * .5f);
-                        node.AddChild(veil);
-                    }
-                    var lip = Spray.Emitter(new Vector3(Math.Max(1, half * .9f), .25f, .7f), new Vector3(0, .5f, 1), 25, .5f, 1.4f,
-                        .5f + w * .01f, 1.1f + w * .015f, 1.6f, 1.8f, Math.Clamp((int)(w * .8f), 8, 60), -1.2f, .3f, Spray.Tint, "fine_droplets");
-                    lip.Basis = frame;
-                    lip.Position = new Vector3(0, m.LipLevel - .3f, 0) + frame.X * ((m.Right - m.Left) * .5f) + frame.Z * 1.2f;
-                    node.AddChild(lip);
-                }
-                // Mist rising off the pool above the foot's clouds (Tom's rising plume).
-                var plume = Spray.Emitter(new Vector3(Math.Max(1.5f, w * .4f), .5f, 1.5f), new Vector3(0, 1, .3f), 20, .8f, 1.6f + h * .03f,
-                    3 + w * .05f + h * .06f, 5 + w * .08f + h * .1f, 1.8f, Math.Clamp(5 + h * .04f, 5, 9), Math.Clamp((int)(4 + h * .3f + w * .2f), 4, 40),
-                    .35f, .3f, Spray.Tint, "rising_plume");
-                plume.Basis = frame;
-                plume.Position = m.Foot + Vector3.Up * 2 + frame.Z * 3;
-                if (GameSettings.Spray.Index == 2) node.AddChild(plume); else plume.QueueFree();
-            }
-        }
-        else
-        {
-            mist = Mist(m.Foot, m.Spread, fall);
-            node.AddChild(mist);
-        }
+        var mist = Mist(m.Foot, m.Spread, fall);
+        node.AddChild(mist);
         _parent.AddChild(node);
         _shown[key] = (node, fall, mist);
     }

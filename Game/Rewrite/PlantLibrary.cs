@@ -11,13 +11,8 @@ public sealed record PlantLevel(Mesh Mesh, ShaderMaterial Material, float From, 
 
 /// <summary>A tree of the plant library standing in for a slot of <see cref="Vegetation.Species"/>.</summary>
 /// <param name="Fit">Scale that brings the model to the slot's height (a tree's own scale comes on top).</param>
-/// <param name="Shadow">The light model at any distance: casts the shadow of whatever level the camera sees.</param>
 /// <param name="Alone">Material per level without hand-overs, for a tree drawn on its own.</param>
-public sealed record PlantModel(string Name, float Fit, float Height, float Width, PlantLevel[] Levels, ShaderMaterial Shadow, ShaderMaterial[] Alone)
-{
-    /// <summary>Where the last level but one ends (scale 1): shadow models end there, sun-facing cards begin.</summary>
-    public float ShadowTo => Levels[^2].To;
-}
+public sealed record PlantModel(string Name, float Fit, float Height, float Width, PlantLevel[] Levels, ShaderMaterial[] Alone);
 
 /// <summary>
 /// The plant library (docs/VEGETATION_MIGRATION.md): trees exported by BadVeggies (Assets/Plants, one .glb per level) for
@@ -32,9 +27,6 @@ public static class PlantLibrary
     private static readonly Dictionary<int, PlantModel?> Models = new();
     private static readonly Dictionary<ulong, Texture2D> Textures = new();
     private static float _stretch = -1;
-
-    /// <summary>The trees are drawn from this library now (setting *Tree models → plant library*).</summary>
-    public static bool Active => GameSettings.TreeModels.Index == 3;
 
     /// <summary>The model for a tree slot; null when the library has none (the slot keeps its earlier model). Main thread.</summary>
     public static PlantModel? Model(int species)
@@ -83,9 +75,8 @@ public static class PlantLibrary
             levels[l] = new PlantLevel(loaded[l].Mesh, Material(loaded[l].Mesh, from, to), from, to);
             from = to;
         }
-        var last = levels[^1].Mesh;
         return new PlantModel(name, height / box.End.Y, box.End.Y, Math.Max(box.Size.X, box.Size.Z), levels,
-            Material(last, 0, levels[^2].To), levels.Select(l => Material(l.Mesh, 0, 1e6f)).ToArray());
+            levels.Select(l => Material(l.Mesh, 0, 1e6f)).ToArray());
     }
 
     public static ShaderMaterial Material(Mesh mesh, float from, float to, string shader = "res://Game/Rewrite/TreePlant.gdshader")

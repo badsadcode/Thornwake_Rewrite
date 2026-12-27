@@ -34,8 +34,7 @@ public sealed class Wind
         Speed = (float)(Math.Max(.5, baseSpeed) * (0.85 + .35 * Gust) * GameSettings.CloudSpeed.Value);
         SteadySpeed = (float)(Math.Max(.5, baseSpeed) * GameSettings.CloudSpeed.Value);
         Forced();
-        RenderingServer.GlobalShaderParameterSet("wind_field", Vector4.Zero); // classic sway
-        RenderingServer.GlobalShaderParameterSet("wind", new Vector4(Direction.X, Math.Min(2.5f, Speed / 8), Direction.Y, Gust));
+        Apply(realSeconds, storm);
     }
 
     /// <summary>Tests only (<c>--wind=m/s</c>, D190): the wind's speed fixed for captures (gusts still vary). Never a setting.</summary>
@@ -71,12 +70,19 @@ public sealed class Wind
         SteadySpeed = steady;
         Speed = SteadySpeed * (0.85f + (.35f + .25f * storm) * Gust);
         Forced();
-        RenderingServer.GlobalShaderParameterSet("wind", new Vector4(Direction.X, Math.Min(2.5f, SteadySpeed / 8), Direction.Y, Gust));
-        // Plants (WindSway.gdshaderinc): gusts carried downwind at ~70 % of the wind speed, gustier in storms.
-        _gustTravel = (_gustTravel + realSeconds * SteadySpeed * .7) % 100000;
-        RenderingServer.GlobalShaderParameterSet("wind_field", new Vector4((float)_gustTravel, Math.Min(3f, SteadySpeed / 8), .55f + .45f * storm, 1));
+        Apply(realSeconds, storm);
     }
-    private double _gustTravel;
+
+    /// <summary>For the shaders (WindSway.gdshaderinc): gusts carried downwind at ~70 % of the wind speed, gustier in storms.</summary>
+    private void Apply(double realSeconds, float storm)
+    {
+        double step = realSeconds * SteadySpeed * .7;
+        _gustX = (_gustX + Direction.X * step) % 1024; _gustZ = (_gustZ + Direction.Y * step) % 1024;
+        RenderingServer.GlobalShaderParameterSet("gust_travel", new Vector2((float)_gustX, (float)_gustZ));
+        RenderingServer.GlobalShaderParameterSet("wind", new Vector4(Direction.X, Math.Min(2.5f, SteadySpeed / 8), Direction.Y, Gust));
+        RenderingServer.GlobalShaderParameterSet("wind_field", new Vector4(0, Math.Min(3f, SteadySpeed / 8), .55f + .45f * storm, 0));
+    }
+    private double _gustX, _gustZ;
 
     /// <summary>"from NW" etc. (where the wind comes from).</summary>
     public string Compass()

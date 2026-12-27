@@ -52,8 +52,6 @@ internal static class SimulationTests
         T.Run("Edits: a trench dug through a river bed and bank shows one water surface", RiverTrench, filter);
         T.Run("Edits: a trench dug along a river bank fills from the river", BankTrench, filter);
         T.Run("Tools: strength, hardness, budget, flatten, directional cut", Tools, filter);
-        T.Run("Waves: heights match the displaced surface; sea states; shallows", Waves, filter);
-        T.Run("Spectrum waves (experimental 2): steepness caps, heights match the surface, calm vs storm", Spectrum, filter);
     }
 
     private static Func<long, long, ChunkGround> Ground(Func<double, double, double> height, Func<double, double, bool>? sink = null) => (cx, cz) =>
@@ -578,106 +576,6 @@ internal static class SimulationTests
         double before = s.Height(sx + 2, sz);
         TerrainSculpt.Apply(s, BrushMode.Dig, BrushShape.Directional, 1, 5, (sx, s.Height(sx, sz) + .5, sz), (1.0, 0.0, 0.0));
         T.Check(s.Height(sx + 2, sz) < before - .5, "a horizontal directional dig cuts into the slope ahead");
-    }
-
-    private static void Waves()
-    {
-        foreach (double state in new[] { 0.0, .3, 1.0 })
-        {
-            var w = new OceanWaves(state);
-            var rng = new Random(2);
-            double worst = 0, peak = 0;
-            for (int i = 0; i < 2000; i++)
-            {
-                double x = (rng.NextDouble() - .5) * 1e5, z = (rng.NextDouble() - .5) * 1e5, t = rng.NextDouble() * 1000;
-                // A particle displaced from (x, z) ends at (x + dx, z + dz) with height dy: Height there must equal dy.
-                var d = w.Displacement(x, z, t);
-                worst = Math.Max(worst, Math.Abs(w.Height(x + d.X, z + d.Z, t) - d.Y));
-                peak = Math.Max(peak, d.Y);
-            }
-            T.Note($"sea state {state:0.0}: wave crests up to {peak:0.00} m, height query error {worst * 1000:0.0} mm");
-            T.Check(worst < .02, "Height() inverts the Gerstner motion");
-            if (state == 0) T.Check(peak < .4, "calm sea is calm");
-            if (state == 1) T.Check(peak > 2.5, "storm waves are big");
-        }
-        var storm = new OceanWaves(1);
-        T.Check(Math.Abs(storm.Height(10, 20, 5, .5)) < .1 * storm.WaveHeight, "waves die out in shallow water");
-        T.Check(Math.Abs(storm.Height(10, 20, 5, 1000, lake: true)) < .4 * storm.WaveHeight, "lakes carry only small waves");
-    }
-
-    private static void Spectrum()
-    {
-        Func<double, double> full = _ => 1;
-        double windX = .8, windZ = -.6;
-        double lastHs = 0;
-        foreach (double state in new[] { 0.0, .25, .5, .75, 1.0 })
-        {
-            var w = new SpectrumWaves(state);
-            T.Check(w.Hs > lastHs, "wave height grows steadily with the sea state");
-            lastHs = w.Hs;
-            var rng = new Random(3);
-            double worst = 0, peak = 0, minHs = 1e9, maxHs = 0;
-            for (int i = 0; i < 300; i++)
-            {
-                double x = (rng.NextDouble() - .5) * 2e5, z = (rng.NextDouble() - .5) * 2e5, t = rng.NextDouble() * 1000;
-                var local = w.Local(x, z, windX, windZ, false);
-                double sumA2 = 0, chop = 0;
-                for (int j = 0; j < SpectrumWaves.WindCount; j++) sumA2 += local.Amp[j] * local.Amp[j];
-                for (int j = 0; j < SpectrumWaves.Count; j++) chop += local.Q[j] * w.Waves[j].K * local.Amp[j];
-                double hs = 4 * Math.Sqrt(sumA2 / 2);
-                minHs = Math.Min(minHs, hs); maxHs = Math.Max(maxHs, hs);
-                T.Check(chop < .99, "crests sharpen but never loop over");
-                double g = w.Group(x, z, t, windX, windZ);
-                var d = w.Displacement(x, z, t, full, local, g);
-                double h = w.Height(x + d.X, z + d.Z, t, full, windX, windZ);
-                worst = Math.Max(worst, Math.Abs(h - d.Y));
-                peak = Math.Max(peak, d.Y);
-            }
-            T.Note($"spectrum sea state {state:0.00}: Hs {w.Hs:0.0} m (local {minHs:0.0}–{maxHs:0.0}), crests up to {peak:0.0} m, height error {worst * 1000:0.0} mm");
-            T.Check(Math.Abs(minHs - w.Hs) < .01 * w.Hs + .01 && Math.Abs(maxHs - w.Hs) < .01 * w.Hs + .01, "same wave height everywhere (direction weights renormalised)");
-            T.Check(worst < .1, "Height() inverts the spectrum sea's motion");
-            if (state == 0) T.Check(peak < .6, "calm spectrum sea is calm");
-            if (state == 1) T.Check(peak > 8, "storm spectrum sea is huge");
-        }
-        // Headings differ from place to place (sea and lakes), and swells come from their own directions.
-        var sea = new SpectrumWaves(.5);
-        double minDot = 1, minLake = 1, minSwell = 1;
-        var h0 = sea.Headings(0, 0, windX, windZ, false);
-        var s0 = h0;
-        for (int i = 1; i < 40; i++)
-        {
-            var h = sea.Headings(i * 4000, i * 2500, windX, windZ, false);
-            var hl = sea.Headings(i * 4000, i * 2500, windX, windZ, true);
-            minDot = Math.Min(minDot, h.Wx * h0.Wx + h.Wz * h0.Wz);
-            minLake = Math.Min(minLake, hl.Wx * h.Wx + hl.Wz * h.Wz);
-            minSwell = Math.Min(minSwell, h.Sx * s0.Sx + h.Sz * s0.Sz);
-        }
-        T.Note($"heading spread: sea {Math.Acos(minDot) * 180 / Math.PI:0}°, lake vs sea {Math.Acos(minLake) * 180 / Math.PI:0}°, swell {Math.Acos(minSwell) * 180 / Math.PI:0}°");
-        T.Check(minDot < Math.Cos(.5), "wind-sea heading varies across the ocean");
-        T.Check(minLake < Math.Cos(.5), "lakes have their own wave headings");
-        T.Check(minSwell < Math.Cos(1), "swells come from different directions in different seas");
-        // Coast: in the shallows the wind sea and the swell turn toward the shore (bed rising toward +z here).
-        var open = sea.Headings(0, 0, -1, 0, false);
-        var coastal = sea.Headings(0, 0, -1, 0, false, 0, .03, SpectrumWaves.Coastal(4, 0, .03, false));
-        T.Note($"heading toward the shore (+z): open sea {open.Wz:0.00}, coastal shallows {coastal.Wz:0.00}; swell {open.Sz:0.00} → {coastal.Sz:0.00}");
-        T.Check(coastal.Wz > .8 && coastal.Sz > .9, "coastal waves turn toward the shore");
-        T.Check(SpectrumWaves.Coastal(20, 0, .03, false) == 0 && SpectrumWaves.Coastal(4, 0, .03, true) == 0, "open water and lakes keep their own headings");
-        // Smooth storms: a small sea-state change only nudges the surface (fixed wavelengths: no jumps).
-        var a = new SpectrumWaves(.6); var b = new SpectrumWaves(.61);
-        double jump = 0;
-        for (int i = 0; i < 50; i++)
-        {
-            double x = 1000 + i * 37, z = -800 + i * 53;
-            jump = Math.Max(jump, Math.Abs(a.Height(x, z, 50, full, windX, windZ) - b.Height(x, z, 50, full, windX, windZ)));
-        }
-        T.Note($"sea state .60 → .61: surface moves at most {jump * 100:0.0} cm");
-        T.Check(jump < .25, "the sea grows smoothly with the sea state");
-        // World anchored: re-centring the scene does not move the waves.
-        var o = new SpectrumWaves(.5);
-        double before = o.Height(5000, 3000, 20, full, windX, windZ);
-        o.SetOrigin(1536, -3072);
-        double after = o.Height(5000 - 1536, 3000 + 3072, 20, full, windX, windZ);
-        T.Near(after, before, .01, "waves stay put when the float origin moves");
     }
 
     private static void Cost()

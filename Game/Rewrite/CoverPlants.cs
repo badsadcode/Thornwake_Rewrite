@@ -6,14 +6,12 @@ using Godot;
 namespace Thornwake.Rewrite;
 
 /// <summary>
-/// *Grass and plants → Salt &amp; Timber*: the plant populations of GroundCover.Flora drawn as that game's little plant models
-/// (Assets/Plants/Cover, exported by BadVeggies) instead of the pixel-art sprites. Where what grows stays the populations';
+/// The plant populations of GroundCover.Flora drawn as that game's little plant models
+/// (Assets/Plants/Cover, exported by BadVeggies). Where what grows stays the populations';
 /// only the picture changes, with a flower or a fern now and then among the grass.
 /// </summary>
 public static class CoverPlants
 {
-    public static bool Active => GameSettings.GrassStyle.Index == 2;
-
     private sealed record Level(Mesh Mesh, ShaderMaterial Material, float From, float To);
     /// <param name="Fit">Scale that makes the model 1 m tall (floating leaves: 1 m wide), as the sprites are.</param>
     private sealed record Plant(Level[] Levels, float Fit);

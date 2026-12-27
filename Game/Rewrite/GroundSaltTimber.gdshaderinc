@@ -1,6 +1,6 @@
-// Ground style "Salt & Timber" (fx.ground_textures = 2): that game's own four layers (Assets/Terrain/SaltTimber: grass,
+// Salt & Timber's own four layers (Assets/Terrain/SaltTimber: grass,
 // forest floor, rock, gravel; colour + height, slope + roughness + cavity), coloured by Thornwake's biomes, so that
-// deserts, tundra and swamps keep their character. Used by TerrainBody.gdshaderinc.
+// deserts, tundra and swamps keep their character. Used by Terrain.gdshader.
 uniform sampler2DArray st_color : filter_linear_mipmap_anisotropic, repeat_enable;   // sRGB, a = height
 uniform sampler2DArray st_surface : filter_linear_mipmap_anisotropic, repeat_enable; // slope xy, roughness, cavity
 const int ST_GRASS = 0, ST_LITTER = 1, ST_ROCK = 2, ST_GRAVEL = 3;
@@ -15,9 +15,10 @@ StLayer st_sample(int layer, vec2 uv) {
 StLayer st_mix(StLayer a, StLayer b, float t) {
 	return StLayer(mix(a.detail, b.detail, t), mix(a.height, b.height, t), mix(a.surface, b.surface, t));
 }
-// The same texture at two scales, swapped with distance: detail up close, no obvious tiling far away.
+// The same texture at two scales, swapped with distance: detail up close, no obvious tiling far away. Both repeat in 1,024 m
+// (also turned: 0.8 and 0.6 of 60 tiles are whole), so nothing jumps where p wraps.
 StLayer st_ground(int layer, vec2 p, float far) {
-	return st_mix(st_sample(layer, p / 2.6), st_sample(layer, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p / 17.0), 0.3 + 0.6 * far);
+	return st_mix(st_sample(layer, p * (394.0 / 1024.0)), st_sample(layer, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p * (60.0 / 1024.0)), 0.3 + 0.6 * far);
 }
 // Which of two grounds shows: the higher one stands out where they meet.
 float st_over(float weight, float upper, float lower) {

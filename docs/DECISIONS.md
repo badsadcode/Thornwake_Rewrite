@@ -4967,6 +4967,32 @@ Tom: water and clouds move strangely. Measured in flight over his mountain world
 This is not the back-and-forth sliding Tom described: that was not reproduced in recordings. The sea's ripple layers do run in
 opposite directions (some upwind), so the surface sloshes in place; the new water must send every layer downwind.
 
+## D312 — Everything you see rebuilt from scratch, after Salt & Timber (2026-12-27)
+Tom: strip everything except the terrain generation; take Salt & Timber's light, clouds, atmosphere and water; no ground fog; remove
+all settings, effects and versions, water shaders included. **Return point: `53e83ac`** (all earlier looks and settings).
+His words also cover taking Salt & Timber's shaders over, against the rule "other repositories are ideas only"; it is his project.
+* **Kept**: world generation, digging, the local water simulation, weather simulation, gameplay, multiplayer, saves. No world changes.
+* **One of each**: one sky with its clouds (`Sky.gdshader`), one light (`SkyLight.cs`, `Light.gdshaderinc`), one water
+  (`Water.gdshaderinc`: sea and fresh), one ground, one set of trees and plants. Settings: from more than 130 to 43; what is
+  left is quality, distances, time, weather strength, sound, controls. No looks, presets or styles.
+* **Gone**: ground fog and mist, light beams and air rays, sun shafts, lens drops, wet clothes, wakes and spray, heat shimmer, birds and
+  insects, dust devils, colour grading, volumetric cloud passes, tree shadow stand-ins. Clouds are part of the sky now: they do
+  not pass in front of peaks or lie below you.
+* **Things no longer sway back and forth.** Found in the code: plants swung by `sin(TIME * wind)`, so after an hour every gust threw the
+  swing far forward and back, and the sea's ripple layers ran against each other. Now gusts, ripples and clouds add up the way they
+  have come and only move downwind (`gust_travel`, `ripple_near`, `cloud_offset`). Filmed: clouds and sea move one way, evenly.
+  Patterns are fixed to the world, so nothing shifts when the scene's origin moves.
+* **Air**: the fog is about a quarter of Salt & Timber's, whose views reach 2-3 km and ours 10 and more; at its strength mountains 4 km
+  away were white. Under trees and under a closed sky the exposure opens by up to 90 % and 110 %.
+* **Beach**: the generator keeps dry land by the sea at least 17 cm above it, and the surf drew that ledge as a white staircase. The
+  drawn ground is evened out there by a few centimetres (`TileBuilder.ShoreHeight`); the land itself is unchanged.
+* **Measured** (suite `rebuild`, Tom's settings, 1080p, RTX 3080, two runs; Thornwake's look -> D310 -> now, fps):
+  forest 42 -> 58 -> 76, lake 39 -> 57 -> 93, flight 50 -> 64 -> 88, broken cloud 50 -> 106 -> 227, valley and peaks 55 -> 70 -> 106.
+  Flight still stutters: its slowest 1 % of frames run at about 25 fps while terrain streams in.
+* Known: at Tom's night darkness (3) nights are close to black away from a torch; volcanoes and snowfall were not looked at after
+  the rebuild.
+* `--find-sites` also prints views of waterfalls, volcanoes and landmarks; `--hide-hud` for captures.
+
 ## Planned — Biomes, later phases
 Overlays (coast, riverbank, floodplain, cliffs), local terrain features (dunes, needle spires, ravines, boulder
 fields), large features before erosion (volcanoes, mesas/canyons, glacial valleys), atmosphere, gameplay hooks,

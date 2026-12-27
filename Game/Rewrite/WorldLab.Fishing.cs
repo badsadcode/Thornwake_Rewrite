@@ -88,7 +88,7 @@ public partial class WorldLab
             case FishStage.Waiting:
             {
                 // A river's current carries the bobber slowly downstream (a few metres at most; never onto dry land).
-                var current = Wakes.CurrentAt(_sampler!, _bobberWorldX, _bobberWorldZ) * .35f * (float)delta;
+                var current = WaterShore.CurrentAt(_sampler!, _bobberWorldX, _bobberWorldZ) * .35f * (float)delta;
                 double nx = _bobberWorldX + current.X, nz = _bobberWorldZ + current.Y;
                 if (current.LengthSquared() > 0 && _sampler!.Sample(nx, nz).Water != WaterKind.None
                     && (nx - _castX) * (nx - _castX) + (nz - _castZ) * (nz - _castZ) < 4 * 4) { _bobberWorldX = nx; _bobberWorldZ = nz; }

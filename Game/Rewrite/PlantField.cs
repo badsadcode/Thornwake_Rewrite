@@ -13,7 +13,7 @@ namespace Thornwake.Rewrite;
 /// one instance buffer per species; the cell exists on the GPU only at the levels some tree in it may need, and the shader
 /// (TreePlant.gdshader) keeps the right level tree by tree — so the detailed models are drawn for the trees that need
 /// them, not for every tree of a cell that touches the ring. Drawn through the RenderingServer: no scene nodes.
-/// * Shadows: a stand-in (the lightest model, shadow only) up to where the middle level ends, sun-facing cards beyond.
+/// * Shadows: every level casts its own.
 /// * Felling one tree zeroes its instance (<see cref="Hide"/>); the cell is not built again.
 /// * Beyond the 3D range the same trees are TreeField's impostors.
 /// The trees are Vegetation.Trees, as everywhere: this class only draws them.
@@ -42,7 +42,7 @@ public sealed class PlantField : IDisposable
     private sealed record Patch(int Species, float[] Transforms, (long X, long Z)[] Ids);
     private sealed record Content(List<Patch> Patches, float Low, float High, int Count);
 
-    private enum Kind { Level0, Level1, Level2, Shadow, Card }
+    private enum Kind { Level0, Level1, Level2 }
 
     private sealed class Cell
     {
@@ -189,15 +189,12 @@ public sealed class PlantField : IDisposable
         float dy = Math.Max(Math.Max(content.Low - camY, camY - content.High), 0), fy = Math.Max(Math.Abs(camY - content.Low), Math.Abs(camY - content.High));
         near = MathF.Sqrt(near * near + dy * dy); far = MathF.Sqrt(far * far + fy * fy);
         bool shadows = GameSettings.Shadows.Index > 0, reach = GameSettings.ShadowDistance.Index > 0;
-        int beyond = GameSettings.FarTreeShadows.Index; // 0 models, 1 cards, 2 none
         for (int p = 0; p < content.Patches.Count; p++)
         {
             var model = _models[content.Patches[p].Species]!;
             float large = model.Fit * LargestScale, small = model.Fit * SmallestScale;
             for (int l = 0; l < model.Levels.Length; l++)
                 if (!Want((Kind)(3 - model.Levels.Length + l), far > model.Levels[l].From * small * .9f && near < model.Levels[l].To * large)) return false;
-            if (!Want(Kind.Shadow, shadows && near < model.ShadowTo * large)) return false;
-            if (!Want(Kind.Card, shadows && reach && beyond == 1 && far > model.ShadowTo * small)) return false;
 
             bool Want(Kind kind, bool needed)
             {
@@ -205,7 +202,7 @@ public sealed class PlantField : IDisposable
                 if (needed == drawn) return true;
                 if (!needed) { Free(rids); cell.Drawn.Remove((p, kind)); return true; }
                 if (timer.Elapsed.TotalMilliseconds > budgetMs) return false;
-                cell.Drawn[(p, kind)] = Create(key, content.Patches[p], model, kind, reach && beyond == 0);
+                cell.Drawn[(p, kind)] = Create(key, content.Patches[p], model, kind, reach);
                 return true;
             }
         }
@@ -215,51 +212,29 @@ public sealed class PlantField : IDisposable
     private (Rid, Rid) Create(TileKey key, Patch patch, PlantModel model, Kind kind, bool modelShadowsBeyond)
     {
         int count = patch.Ids.Length;
-        bool card = kind == Kind.Card;
         int level = (int)kind - (3 - model.Levels.Length);
-        var geometry = card ? _impostors.Quad : kind == Kind.Shadow ? model.Levels[^1].Mesh : model.Levels[level].Mesh;
-        var material = card ? _impostors.Material : kind == Kind.Shadow ? model.Shadow : model.Levels[level].Material;
+        var geometry = model.Levels[level].Mesh;
+        var material = model.Levels[level].Material;
         var mesh = RenderingServer.MultimeshCreate();
-        RenderingServer.MultimeshAllocateData(mesh, count, RenderingServer.MultimeshTransformFormat.Transform3D, customDataFormat: card);
+        RenderingServer.MultimeshAllocateData(mesh, count, RenderingServer.MultimeshTransformFormat.Transform3D);
         RenderingServer.MultimeshSetMesh(mesh, geometry.GetRid());
-        RenderingServer.MultimeshSetBuffer(mesh, card ? CardBuffer(patch, model) : patch.Transforms);
+        RenderingServer.MultimeshSetBuffer(mesh, patch.Transforms);
         var instance = RenderingServer.InstanceCreate2(mesh, _scenario);
         RenderingServer.InstanceSetTransform(instance, Place(key));
         RenderingServer.InstanceGeometrySetMaterialOverride(instance, material.GetRid());
-        bool detailed = GameSettings.TreeShadows.Index == 1 && GameSettings.Shadows.Index > 0, last = level == model.Levels.Length - 1;
-        var cast = kind switch
-        {
-            // (with detailed shadows the levels the camera sees cast their own, and the stand-in is not there)
-            Kind.Shadow => detailed ? RenderingServer.ShadowCastingSetting.Off : RenderingServer.ShadowCastingSetting.ShadowsOnly,
-            Kind.Card => RenderingServer.ShadowCastingSetting.ShadowsOnly,
-            _ => (last ? modelShadowsBeyond : detailed) ? RenderingServer.ShadowCastingSetting.On : RenderingServer.ShadowCastingSetting.Off,
-        };
+        bool last = level == model.Levels.Length - 1;
+        var cast = GameSettings.Shadows.Index > 0 && (!last || modelShadowsBeyond) ? RenderingServer.ShadowCastingSetting.On : RenderingServer.ShadowCastingSetting.Off;
         uint layer = Layer(kind);
-        if ((_unshadowedLayers & layer) != 0 && cast != RenderingServer.ShadowCastingSetting.ShadowsOnly) cast = RenderingServer.ShadowCastingSetting.Off;
+        if ((_unshadowedLayers & layer) != 0) cast = RenderingServer.ShadowCastingSetting.Off;
         RenderingServer.InstanceGeometrySetCastShadowsSetting(instance, cast);
         RenderingServer.InstanceSetLayerMask(instance, layer);
-        RenderingServer.InstanceSetVisible(instance, Visible(kind) && !(kind == Kind.Shadow && detailed));
+        RenderingServer.InstanceSetVisible(instance, Visible(kind));
         return (mesh, instance);
     }
 
     /// <summary>The sun-facing shadow cards (D304), TreeImpostor.gdshader: species, card flag, and from which distance on.</summary>
-    private static float[] CardBuffer(Patch patch, PlantModel model)
-    {
-        int count = patch.Ids.Length;
-        var buffer = new float[count * 16];
-        for (int i = 0; i < count; i++)
-        {
-            float scale = new Vector3(patch.Transforms[i * 12], patch.Transforms[i * 12 + 4], patch.Transforms[i * 12 + 8]).Length();
-            Array.Copy(patch.Transforms, i * 12, buffer, i * 16, 12);
-            // (the impostor is baked at the slot's height: the model's fit is in the picture already)
-            foreach (int k in new[] { 0, 1, 2, 4, 5, 6, 8, 9, 10 }) buffer[i * 16 + k] /= model.Fit;
-            MultiMeshFill.Put(buffer, i * 16 + 12, new Color(patch.Species, 1, model.ShadowTo * scale, 0));
-        }
-        return buffer;
-    }
-
-    private static uint Layer(Kind kind) => kind is Kind.Level2 or Kind.Card ? RenderLayers.TreesFar : RenderLayers.TreesNear;
-    private bool Visible(Kind kind) => (_hiddenLayers & Layer(kind)) == 0 && (kind is not (Kind.Shadow or Kind.Card) || (_unshadowedLayers & Layer(kind)) == 0);
+    private static uint Layer(Kind kind) => kind == Kind.Level2 ? RenderLayers.TreesFar : RenderLayers.TreesNear;
+    private bool Visible(Kind kind) => (_hiddenLayers & Layer(kind)) == 0;
 
     /// <summary>Benchmark ablations: leave kinds of trees, or their shadows, out (0, 0 = all back).</summary>
     public void Ablate(uint hiddenLayers, uint unshadowedLayers)
@@ -272,9 +247,9 @@ public sealed class PlantField : IDisposable
     public IEnumerable<(string Kind, long Nodes, long Instances, long Triangles, bool Shadow)> Count(Func<Mesh, long> triangles) =>
         _cells.Values.Where(c => c.Content != null).SelectMany(c => c.Drawn.Keys.Select(d => (d.Kind, c.Content!.Patches[d.Patch])))
             .GroupBy(d => d.Kind).Select(g => ($"plants_{g.Key.ToString().ToLowerInvariant()}", g.LongCount(), g.Sum(d => (long)d.Item2.Ids.Length),
-                g.Sum(d => d.Item2.Ids.Length * triangles(MeshOf(_models[d.Item2.Species]!, g.Key))), g.Key is Kind.Shadow or Kind.Card));
+                g.Sum(d => d.Item2.Ids.Length * triangles(MeshOf(_models[d.Item2.Species]!, g.Key))), false));
 
-    private Mesh MeshOf(PlantModel m, Kind kind) => kind == Kind.Card ? _impostors.Quad : kind == Kind.Shadow ? m.Levels[^1].Mesh : m.Levels[(int)kind - (3 - m.Levels.Length)].Mesh;
+    private Mesh MeshOf(PlantModel m, Kind kind) => m.Levels[(int)kind - (3 - m.Levels.Length)].Mesh;
 
     // Cells come and go by distance along the ground; height only matters for the levels.
     private static (float Near, float Far) Flat(TileKey k, double x, double z)

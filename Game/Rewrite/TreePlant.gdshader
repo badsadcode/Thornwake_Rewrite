@@ -1,6 +1,6 @@
 // A standing tree of the plant library, instanced by PlantField (and drawn alone by the tile batches). See TreePlant.gdshaderinc.
 shader_type spatial;
-render_mode cull_back, specular_disabled;
+render_mode cull_back;
 #include "res://Game/Rewrite/TreePlant.gdshaderinc"
 
 varying flat vec3 variation;
@@ -49,7 +49,10 @@ void fragment() {
 	if (leaf < 0.99) colour = mix(plant_bark(colour, bark_at, 0.0) * plant_wet(), colour, leaf);
 	colour *= mix(vec3(1.0), variation, leaf);
 	ALBEDO = colour;
-	ROUGHNESS = 0.93;
-	BACKLIGHT = colour * vec3(0.9, 1.08, 0.55) * leaf_translucency * leaf;
-	EMISSION = plant_glow(colour, world_position, CAMERA_POSITION_WORLD) * leaf;
+	ROUGHNESS = mix(0.9, 0.62, leaf);
+	SPECULAR = mix(0.18, 0.05, leaf);
 }
+
+#define LIT_WORLD world_position
+#define LIT_LEAF leaf
+#include "res://Game/Rewrite/Light.gdshaderinc"

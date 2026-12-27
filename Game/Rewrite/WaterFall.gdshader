@@ -94,9 +94,6 @@ void fragment()
 		NORMAL = normalize(abs(det) * NORMAL - grad * 1.5);
 	}
 	ALBEDO = albedo;
-	// White water lets light through and scatters it (in a cliff's shade it was lit by the blue sky alone: a blue strip).
-	BACKLIGHT = vec3(0.35) * albedo;
-	EMISSION = albedo * 0.05;
 	// Hidden under the river above the lip (D302): where the line to the camera crosses the lip's level upstream of the lip,
 	// within the water's width, the river's surface lies in front (it writes no depth, so this sheet showed through it).
 	if (!foam_disc && dot(lip_frame.xy, lip_frame.xy) > 0.5) {

@@ -34,24 +34,15 @@ public sealed class LavaMap
     private double _rim = double.NaN;
     private TerrainSampler? _for;
 
-    private readonly MeshInstance3D _shimmer;
     private readonly VolcanoSmoke _smoke = new();
 
     /// <summary>The wind the plume drifts with.</summary>
     public Wind? Wind { get => _smoke.Wind; set => _smoke.Wind = value; }
+    /// <summary>0 day … 1 night: how much the smoke glows from below.</summary>
+    public float Dark { set => _smoke.Dark = value; }
 
-    public LavaMap(Node3D parent, Camera3D camera)
+    public LavaMap(Node3D parent)
     {
-        // Heat shimmer (D255): a full-screen pass in front of the camera, drawn first of the transparent passes — it copies the
-        // opaque picture, and drawn last it laid that copy over the haze passes (brighter bands over the flow).
-        _shimmer = new MeshInstance3D
-        {
-            Name = "HeatShimmer", Mesh = new QuadMesh { Size = new Vector2(2, 2) },
-            MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://Game/Rewrite/HeatShimmer.gdshader"), RenderPriority = -128 },
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, ExtraCullMargin = 16384, Position = new Vector3(0, 0, -1),
-            GIMode = GeometryInstance3D.GIModeEnum.Disabled, Visible = false,
-        };
-        camera.AddChild(_shimmer);
         parent.AddChild(_smoke);
         var image = Image.CreateEmpty(Pixels, Pixels, false, Image.Format.Rgba8);
         image.Fill(new Color(0, 0, .5f, .5f)); // (no lava, standing still)
@@ -76,7 +67,7 @@ public sealed class LavaMap
         }
         if (_for != terrain) { _for = terrain; _mapX = _jobX = double.NaN; _points = Array.Empty<(double, double, double, double, bool)>(); }
         var volcanoes = terrain.Plan.PlanLandforms.OfType<Volcanoes>().FirstOrDefault();
-        if (GameSettings.Lava.Index == 0 || volcanoes == null) { Off(); return; }
+        if (volcanoes == null) { Off(); return; }
         // The nearest active volcano within 20 km of its foot.
         double bestX = double.NaN, bestZ = 0, bestDistance = double.MaxValue;
         foreach (var (x, z, radius) in volcanoes.Active())
@@ -95,12 +86,10 @@ public sealed class LavaMap
         if (double.IsNaN(_mapX)) { Off(); return; }
         RenderingServer.GlobalShaderParameterSet("lava_frame", new Vector4((float)(_mapX - originX), (float)(_mapZ - originZ), (float)Size, 1));
         PlaceLights(camX, camZ, originX, originZ);
-        _shimmer.Visible = GameSettings.HeatShimmer.Index == 1 && bestDistance < 12000;
         // The plume over the lava lake (D258), within 25 km of the volcano.
-        bool smoke = GameSettings.VolcanoSmoke.Index >= 1 && bestDistance < 25000 && _points.Length > 0 && _points[0].Lake;
+        bool smoke = bestDistance < 25000 && _points.Length > 0 && _points[0].Lake;
         // (from the crater's rim: from just over the lake, deep in the crater, most of it never rose out)
         if (smoke) _smoke.Position = new Vector3((float)(_points[0].X - originX), (float)(double.IsNaN(_rim) ? _points[0].Y + 120 : _rim + 30), (float)(_points[0].Z - originZ));
-        _smoke.Build126 = GameSettings.VolcanoSmoke.Index == 2;
         if (_smoke.Emitting != smoke) { _smoke.Emitting = smoke; if (smoke) _smoke.Restart(); }
     }
 
@@ -132,7 +121,6 @@ public sealed class LavaMap
     private void Off()
     {
         Disable();
-        _shimmer.Visible = false;
         _smoke.Emitting = false;
         foreach (var light in _lights) light.Visible = false;
     }

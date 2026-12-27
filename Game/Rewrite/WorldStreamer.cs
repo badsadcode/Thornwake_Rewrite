@@ -74,7 +74,7 @@ public partial class WorldStreamer : Node3D
     public long PropsCommitted { get; private set; }
     public long FarTreesCommitted { get; private set; }
     /// <summary>Everything visible is in place (collision may still be building: see <see cref="PendingCollision"/>).</summary>
-    public bool Settled => _sampler != null && Missing == 0 && _jobs.Count == 0 && (!TreeField.Enabled || (Impostors.Ready && _field.Settled));
+    public bool Settled => _sampler != null && Missing == 0 && _jobs.Count == 0 && Impostors.Ready && _field.Settled;
     public TreeImpostors Impostors { get; private set; } = new();
     private TreeField _field = null!;
     public TreeField Field => _field;
@@ -158,65 +158,24 @@ public partial class WorldStreamer : Node3D
     private readonly int _maxJobs = Background.TileJobs;
     private ShaderMaterial _terrain = null!, _farTree = null!;
     private WaterMaterials _water = null!;
-    private readonly ShaderMaterial _lava = new() { Shader = LavaShader() };
-    private Mesh _grass = null!, _card = null!;
+    private readonly ShaderMaterial _lava = new() { Shader = GD.Load<Shader>("res://Game/Rewrite/LavaVeins.gdshader") };
+    private Mesh _card = null!;
     private TreeCatalog _trees = null!;
     /// <summary>The tree species' models (crowns for the rain, D213).</summary>
     public TreeCatalog Trees => _trees;
     private readonly PropCatalog _props = new();
 
-    /// <summary>The terrain shader: with far mountain shadows from the air map (D154) or as before (same body).</summary>
-    private static Shader TerrainShader() => GD.Load<Shader>(GameSettings.AtmoContrast.Index == 1
-        ? "res://Game/Rewrite/TerrainAirShadow.gdshader" : "res://Game/Rewrite/Terrain.gdshader");
-
     public override void _Ready()
     {
-        // (swapped in place: every uniform carries over and existing tiles switch at once, as the water's style)
-        GameSettings.Changed += s => { if (s == GameSettings.AtmoContrast) _terrain.Shader = TerrainShader(); };
-        _terrain = new ShaderMaterial { Shader = TerrainShader() };
-        _terrain.SetShaderParameter("rock_tex", RockTextureArray.Get());
-        // Ground style (current / Noor's textures): a uniform, switched in place.
-        _terrain.SetShaderParameter("ground_tex", GroundTextures.Get());
-        _terrain.SetShaderParameter("ground_tex_lin", GroundTextures.Get());
-        _terrain.SetShaderParameter("ground_mean", GroundTextures.Means);
+        _terrain = new ShaderMaterial { Shader = GD.Load<Shader>("res://Game/Rewrite/Terrain.gdshader") };
         _terrain.SetShaderParameter("st_color", GroundTextures.SaltColor);
         _terrain.SetShaderParameter("st_surface", GroundTextures.SaltSurface);
-        _terrain.SetShaderParameter("ground_variety", GameSettings.GroundVariety.F);
-        _terrain.SetShaderParameter("ground_relief", GameSettings.GroundRelief.F);
-        _terrain.SetShaderParameter("ground_parallax", GameSettings.GroundParallax.F);
-        _terrain.SetShaderParameter("ground_style", GameSettings.GroundTextures.Index);
-        _terrain.SetShaderParameter("flora_tint", GameSettings.GrassStyle.Index >= 1 ? 1f : 0f);
-        _water = new WaterMaterials(WaterShader());
-        _water.SetShader(WaterMaterials.River, RiverShader());
-        // Tom's foam textures for the river water (D295).
-        var riverMat = _water[WaterMaterials.River];
-        riverMat.SetShaderParameter("foam_lace", GD.Load<Texture2D>("res://Assets/Water/river_foam_fine_bubble_lace_tiled.png"));
-        riverMat.SetShaderParameter("foam_patches", GD.Load<Texture2D>("res://Assets/Water/river_foam_broken_patches_tiled.png"));
-        riverMat.SetShaderParameter("foam_streaks", GD.Load<Texture2D>("res://Assets/Water/river_foam_flowing_streaks_tiled.png"));
-        riverMat.SetShaderParameter("river_foam_tex", GameSettings.RiverFoam.Index);
-        // Water style (classic / experimental): a material per kind of water (D284), the shader swapped in place, so every
-        // uniform the atmosphere sets (waves, sun, reflections) carries over and existing tiles switch at once.
-        GameSettings.Changed += s =>
-        {
-            if (s == GameSettings.WaterStyle || s == GameSettings.RiverWater)
-                for (int p = 0; p < WaterMaterials.Parts; p++) _water.SetShader(p, p == WaterMaterials.River ? RiverShader() : WaterShader());
-            if (s == GameSettings.Lava) _lava.Shader = LavaShader();
-            if (s == GameSettings.RiverFoam) _water[WaterMaterials.River].SetShaderParameter("river_foam_tex", GameSettings.RiverFoam.Index);
-            if (s == GameSettings.GroundTextures) { _terrain.SetShaderParameter("ground_style", GameSettings.GroundTextures.Index); RockMeshes.ApplyTextures(); }
-            if (s == GameSettings.GroundVariety) _terrain.SetShaderParameter("ground_variety", GameSettings.GroundVariety.F);
-            if (s == GameSettings.GroundRelief) _terrain.SetShaderParameter("ground_relief", GameSettings.GroundRelief.F);
-            if (s == GameSettings.GroundParallax) _terrain.SetShaderParameter("ground_parallax", GameSettings.GroundParallax.F);
-            if (s == GameSettings.TreeModels) ReloadTrees();
-        };
-        TreeModels.Apply();
+        _water = new WaterMaterials();
         _trees = new TreeCatalog();
         Impostors.Bake(this, _trees);
         _field = new TreeField(_trees, Impostors);
         AddChild(_field);
         _farTree = new ShaderMaterial { Shader = GD.Load<Shader>("res://Game/Rewrite/FarTree.gdshader") };
-        _grass = Visuals.GrassMesh();
-        // Rewrite look: translucent, breeze-bent grass (the valley game keeps its own tuft material).
-        _grass.SurfaceSetMaterial(0, new ShaderMaterial { Shader = GD.Load<Shader>("res://Game/Rewrite/Grass.gdshader") });
         // Unit card: x in [-0.5, 0.5], y in [0, 1]; the shader faces it to the camera and scales it per instance.
         var card = new ArrayMesh();
         using (var arrays = new Godot.Collections.Array())
@@ -235,25 +194,6 @@ public partial class WorldStreamer : Node3D
 
     public WaterMaterials WaterMaterial => _water;
 
-    /// <summary>The lava sheet's look (setting Lava): the veined lava (D260; "glowing", so a saved "glowing" gets it), or
-    /// build 125's, Lava.gdshader.</summary>
-    private static Shader LavaShader() => GD.Load<Shader>(GameSettings.Lava.Index == 2 ? "res://Game/Rewrite/Lava.gdshader" : "res://Game/Rewrite/LavaVeins.gdshader");
-
-    /// <summary>The river part's shader (D286): its own river water, or the Water style's (needs the FFT ocean's renderer: on
-    /// the old-PC renderer the Water style's).</summary>
-    private static Shader RiverShader() => GameSettings.RiverWater.Index == 1 && RenderingServer.GetRenderingDevice() != null
-        ? GD.Load<Shader>("res://Game/Rewrite/WaterRiver.gdshader") : WaterShader();
-
-    private static Shader WaterShader() => GD.Load<Shader>(GameSettings.WaterStyle.Index switch
-    {
-        1 => "res://Game/Rewrite/WaterExperimental.gdshader",
-        2 => "res://Game/Rewrite/WaterExperimental2.gdshader",
-        3 => RenderingServer.GetRenderingDevice() != null ? "res://Game/Rewrite/WaterExperimental3.gdshader" : "res://Game/Rewrite/WaterExperimental2.gdshader",
-        4 => RenderingServer.GetRenderingDevice() != null ? "res://Game/Rewrite/WaterExperimental3A.gdshader" : "res://Game/Rewrite/WaterExperimental2.gdshader",
-        5 => RenderingServer.GetRenderingDevice() != null ? "res://Game/Rewrite/WaterExperimental4.gdshader" : "res://Game/Rewrite/WaterExperimental2.gdshader",
-        _ => "res://Game/Rewrite/Water.gdshader",
-    });
-
     public void ShowGrid(bool show) => _terrain.SetShaderParameter("show_grid", show);
     public void ShowBiomes(bool show) => _terrain.SetShaderParameter("biome_debug", show ? 1f : 0f);
 
@@ -268,7 +208,6 @@ public partial class WorldStreamer : Node3D
         _sampler = sampler; _originX = originX; _originZ = originZ; Triangles = 0; Built = 0; MaxCommitMs = 0;
         _field.Configure(sampler, _config, originX, originZ);
         _terrain.SetShaderParameter("sea_level", (float)sampler.Plan.Profile.SeaLevel);
-        _terrain.SetShaderParameter("flora_tint", GameSettings.GrassStyle.Index >= 1 ? 1f : 0f);
     }
 
     /// <summary>
@@ -281,7 +220,7 @@ public partial class WorldStreamer : Node3D
         if (_sampler != null) _config = DetailConfig.For(_sampler);
         Levels = 7 + GameSettings.TerrainDistance.Index;
         _failed.Clear();
-        if (TreeField.Enabled) _field.Refresh(_config); else _field.Clear();
+        _field.Refresh(_config);
     }
 
     /// <summary>The ground changed inside a world rectangle (terrain edit): rebuild the tiles there at the nearest
@@ -314,19 +253,6 @@ public partial class WorldStreamer : Node3D
     /// Tree models changed (D303): a new tree catalogue, impostors baked anew from it and a new tree field; the tiles
     /// rebuild with the new models (old ones stay on screen until replaced).
     /// </summary>
-    private void ReloadTrees()
-    {
-        TreeModels.Apply();
-        _trees = new TreeCatalog();
-        Impostors = new TreeImpostors();
-        Impostors.Bake(this, _trees);
-        RemoveChild(_field); _field.QueueFree();
-        _field = new TreeField(_trees, Impostors);
-        AddChild(_field);
-        if (_sampler != null) _field.Configure(_sampler, _config, _originX, _originZ);
-        Refresh();
-    }
-
     /// <summary>Move the float origin; every resident tile is repositioned (no rebuild).</summary>
     public void Rebase(double originX, double originZ)
     {
@@ -462,9 +388,8 @@ public partial class WorldStreamer : Node3D
         double size = TileBuilder.BaseTile * (1L << top);
         long cx = (long)Math.Floor(px / size), cz = (long)Math.Floor(pz / size);
         long x0 = cx - TopRadius, x1 = cx + TopRadius, z0 = cz - TopRadius, z1 = cz + TopRadius;
-        // The hole each level leaves for the next finer one: ±1 tile (build 32) up to ±4 (Terrain detail range): a
-        // finer level then covers (4k+2)² children instead of 6×6, so every detail level reaches farther.
-        int k = Math.Clamp((int)Math.Round(GameSettings.TerrainDetail.Value), 1, 4);
+        // The hole each level leaves for the next finer one: a finer level covers (4k+2)² children.
+        const int k = TileBuilder.DetailRange;
         for (int level = top; level >= 0; level--)
         {
             size = TileBuilder.BaseTile * (1L << level);
@@ -496,8 +421,8 @@ public partial class WorldStreamer : Node3D
             root.AddChild(new MeshInstance3D
             {
                 Mesh = mesh, MaterialOverride = _terrain,
-                // (rays in open air, D149: mountains up to ~3 km away shade the ground and the near air too)
-                CastShadow = key.Level <= (GameSettings.AirRays.Index > 0 ? 3 : 1) ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off,
+                // (hills up to ~3 km away shade the ground too)
+                CastShadow = key.Level <= 3 ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off,
             });
         }
         if (data.Water is { } water && water.Indices.Length > 0 && data.WaterArrays is { } parts)
@@ -539,17 +464,10 @@ public partial class WorldStreamer : Node3D
         stage = Stopwatch.GetTimestamp();
         root.SetMeta("cards", data.FarTrees.Count); // (benchmark counts)
         // With the tree field the tile's trees are only for collision; the field draws them.
-        if (!TreeField.Enabled) root.SetMeta("trees", data.Trees.Count);
-        if (data.Trees.Count > 0 && !TreeField.Enabled) _trees.Instance(root, data.Trees, key.Level >= 2 ? 2 : 1, key.Level == 0 && GameSettings.Shadows.Index > 0,
-            key.Level >= 2 ? RenderLayers.TreesFar : RenderLayers.TreesNear);
-        GrassCommitted += data.Grass.Count; RocksCommitted += data.Rocks.Count; PropsCommitted += data.Props.Count; FarTreesCommitted += data.FarTrees.Count;
-        // Grass and plant shadows (option): only where the sun casts any.
-        var plantShadows = GameSettings.PlantShadows.On && GameSettings.Shadows.Index > 0
+        RocksCommitted += data.Rocks.Count; PropsCommitted += data.Props.Count; FarTreesCommitted += data.FarTrees.Count;
+        // Grass and plant shadows: only where the sun casts any.
+        var plantShadows = GameSettings.Shadows.Index > 0
             ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
-        if (data.Grass.Count > 0)
-            root.AddChild(Multi(_grass, data.Grass.ToArray(), plantShadows, GameSettings.GrassDistance.F, layer: RenderLayers.Plants));
-        if (data.Reeds.Count > 0)
-            root.AddChild(Multi(_grass, data.Reeds.ToArray(), plantShadows, GameSettings.GrassDistance.F * 1.3f, layer: RenderLayers.Plants));
         if (data.Flora.Count > 0)
         {
             // Land grass, shore plants, floating leaves and underwater plants: one draw each, all sprites in one array.
@@ -565,9 +483,7 @@ public partial class WorldStreamer : Node3D
                 // (floors: at view.scatter 0.6 the underwater range was 42 m, and turning the camera, which orbits
                 // the player, moved it across that line — Tom's dumps 20261007-122642/122651)
                 float range = kind switch { 0 => grass, 1 => grass * 1.3f, 2 => Math.Max(100, 180 * scatter), _ => Math.Max(70, 110 * scatter) };
-                if (CoverPlants.Active) { CoverPlants.AddTo(root, items, kind == 3 ? 2 : kind == 2 ? 0 : 1, range, kind < 2 ? plantShadows : GeometryInstance3D.ShadowCastingSetting.Off); continue; }
-                root.AddChild(MultiFlora(kind == 2 ? Flora.Flat() : Flora.Upright(), items, kind == 3 ? 2 : kind == 2 ? 0 : 1, range,
-                    kind < 2 ? plantShadows : GeometryInstance3D.ShadowCastingSetting.Off));
+                CoverPlants.AddTo(root, items, kind == 3 ? 2 : kind == 2 ? 0 : 1, range, kind < 2 ? plantShadows : GeometryInstance3D.ShadowCastingSetting.Off);
             }
             GrassCommitted += data.Flora.Count;
         }
@@ -616,21 +532,6 @@ public partial class WorldStreamer : Node3D
         MultiMeshFill.Fill(multi, transforms.Length, i => transforms[i].Translated(-centre), colours != null ? i => colours[i] : null);
         var node = new MultiMeshInstance3D { Multimesh = multi, CastShadow = shadows, Position = centre, Layers = layer };
         if (visibleTo > 0) { node.VisibilityRangeEnd = visibleTo; node.VisibilityRangeEndMargin = 15; node.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self; }
-        return node;
-    }
-
-    /// <summary>Plant sprites with per-instance tint (colour) and custom data (texture layer, motion kind, phase).</summary>
-    private static MultiMeshInstance3D MultiFlora(Mesh mesh, FloraInstance[] items, int motion, float visibleTo,
-        GeometryInstance3D.ShadowCastingSetting shadows = GeometryInstance3D.ShadowCastingSetting.Off)
-    {
-        var centre = Vector3.Zero;
-        foreach (var f in items) centre += f.Transform.Origin;
-        centre /= items.Length;
-        var multi = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = mesh };
-        MultiMeshFill.Fill(multi, items.Length, i => items[i].Transform.Translated(-centre), i => items[i].Tint,
-            i => new Color(items[i].Species, motion, (float)Hashing.Unit(Hashing.Mix((ulong)i * 2654435761UL + (ulong)items[i].Species)), 0));
-        var node = new MultiMeshInstance3D { Multimesh = multi, CastShadow = shadows, Position = centre, Layers = RenderLayers.Plants };
-        if (visibleTo > 0) { node.VisibilityRangeEnd = visibleTo; node.VisibilityRangeEndMargin = 12; node.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self; }
         return node;
     }
 
@@ -695,7 +596,7 @@ public sealed class TreeCatalog
         if (material is not BaseMaterial3D b) return material;
         if (Barks.TryGetValue(material, out var done)) return done;
         // (the species pack's "<species> | wood": smooth filtering, D303)
-        string shader = b.ResourceName.EndsWith("| wood") ? "res://Game/Rewrite/TreeBarkSmooth.gdshader" : "res://Game/Rewrite/TreeBark.gdshader";
+        const string shader = "res://Game/Rewrite/TreeBark.gdshader";
         var bark = new ShaderMaterial { Shader = GD.Load<Shader>(shader) };
         bark.SetShaderParameter("has_texture", b.AlbedoTexture != null);
         if (b.AlbedoTexture != null) bark.SetShaderParameter("albedo_tex", b.AlbedoTexture);
@@ -706,7 +607,7 @@ public sealed class TreeCatalog
     private List<(Mesh, Transform3D)> Parts(int species, int lod)
     {
         if (_parts.TryGetValue((species, lod), out var parts)) return parts;
-        if (PlantLibrary.Active && PlantLibrary.Model(species) is { } plant)
+        if (PlantLibrary.Model(species) is { } plant)
         {
             // (one mesh, one material a level; without PlantField's hand-overs: tiles, impostor bake, a tree on its own)
             int level = Math.Min(lod, plant.Levels.Length - 1);
@@ -714,7 +615,7 @@ public sealed class TreeCatalog
             whole.SurfaceSetMaterial(0, plant.Alone[level]);
             return _parts[(species, lod)] = new() { (whole, new Transform3D(Basis.FromScale(Vector3.One * plant.Fit), Vector3.Zero)) };
         }
-        if (PlaceholderPlants.Has(Vegetation.Species[species]) && !TreeModels.Replaced(Vegetation.Species[species]))
+        if (PlaceholderPlants.Has(Vegetation.Species[species]))
             return _parts[(species, lod)] = PlaceholderPlants.Build(Vegetation.Species[species], lod);
         parts = new List<(Mesh, Transform3D)>();
         var tree = WoodlandAssets.Tree(Vegetation.Species[species]);

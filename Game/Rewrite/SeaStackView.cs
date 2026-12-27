@@ -31,7 +31,6 @@ public sealed class SeaStackView
     public SeaStackView(Node3D parent) { _parent = parent; }
 
     /// <summary>Rebuild every rock shown (the Rock shading setting changed).</summary>
-    public void Reshade() { Clear(); _building.Clear(); _lastX = double.NaN; }
 
     /// <summary>Rocks shown now (diagnostics).</summary>
     public int Shown => _shown.Count;
@@ -147,9 +146,8 @@ public sealed class SeaStackView
         return model with { Normals = Shade(model.Vertices, model.Normals) };
     }
 
-    /// <summary>The rocks' normals by the Rock shading setting (D275): faceted as built, or auto-smoothed.</summary>
-    public static Vector3[] Shade(Vector3[] vertices, Vector3[] normals) =>
-        GameSettings.RockShading.Index == 1 ? AutoSmooth(vertices, normals, 50) : normals;
+    /// <summary>The rocks' normals, auto-smoothed (D275).</summary>
+    public static Vector3[] Shade(Vector3[] vertices, Vector3[] normals) => AutoSmooth(vertices, normals, 50);
 
     /// <summary>
     /// Auto-smooth, as Blender's: each corner of a flat-shaded triangle soup (three vertices a triangle, one normal each) takes

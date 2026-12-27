@@ -29,7 +29,6 @@ public partial class WorldLab : Node3D
     private SpringArm3D _arm = null!;
     private Camera3D _camera = null!;
     private Atmosphere _atmosphere = null!;
-    private readonly MistField _mist = new() { Name = "Mist" };
     private readonly WorldMap _map = new() { Name = "Map" };
     private LocalWaterView _water = null!;
     private Toolbox _tools = null!;
@@ -53,17 +52,15 @@ public partial class WorldLab : Node3D
     private Lightning? _lightning;
     private string? _thunderWavs;
     private WeatherField? _weatherField;
-    private WeatherMap? _weatherMap;
     private WindMap? _windMap;
     private LavaMap? _lavaMap;
     private SeaStackView? _seaStacks;
     private WaterfallView? _waterfalls;
-    private RiverSpray? _riverSpray;
     private double _windTimer;
     private (double X, double Z, double Speed) _localWind = (1, 0, 5);
     private TerrainSampler? _weatherFieldFor;
     /// <summary>The world weather field (simulated weather model; null otherwise): the map and the sky read it.</summary>
-    public WeatherField? WeatherField => GameSettings.WeatherModel.Index == 1 ? _weatherField : null;
+    public WeatherField? WeatherField => GameSettings.WeatherOn.On ? _weatherField : null;
     private double? _pendingHour;
 
     private IReadOnlyList<WorldProfile> _profiles = Array.Empty<WorldProfile>();
@@ -81,7 +78,6 @@ public partial class WorldLab : Node3D
     private double _originX, _originZ;
     private float _yaw = .6f, _pitch = -.32f, _zoom = 6.5f;
     private bool _fly, _noclip, _holding = true, _showHud = true, _swimming;
-    private float _footWater; // shallow water at the feet (0..1): footstep splashes (D215)
     private readonly bool _walkTest = OS.GetCmdlineUserArgs().Contains("--walk-test");
     private double _hudTimer, _generationStarted;
     private string _status = "";
@@ -90,7 +86,7 @@ public partial class WorldLab : Node3D
     private string? _smokeDirectory, _shotPath;
     private (double X, double Z)? _shotAt;
     private bool _playAt = !OS.GetCmdlineUserArgs().Any(a => a.StartsWith("--world-shot") || a.StartsWith("--world-smoke") || a.StartsWith("--bench")
-        || a.Contains("-test") || a.StartsWith("--join") || a.StartsWith("--ray-") || a.StartsWith("--air-") || a.StartsWith("--sun-block")
+        || a.Contains("-test") || a.StartsWith("--join") || a.StartsWith("--sun-block")
         || a.StartsWith("--clear-spot") || a.StartsWith("--find-sites") || a.StartsWith("--probe-") || a.StartsWith("--census") || a.StartsWith("--presets"));
     private bool _playHeightPending, _playAtReport;
     private (float Yaw, float Pitch, float Zoom)? _shotView;
@@ -148,10 +144,8 @@ public partial class WorldLab : Node3D
         GetTree().Root.SizeChanged += DisplaySettings.WindowChanged;
         _atmosphere = new Atmosphere { Name = "Atmosphere" };
         AddChild(_atmosphere);
-        AddChild(_mist);
         _streamer = new WorldStreamer { Name = "Terrain" };
         AddChild(_streamer);
-        _atmosphere.SetWater(_streamer.WaterMaterial);
         _water = new LocalWaterView { Name = "LocalWater" };
         AddChild(_water);
         _tools = new Toolbox { Name = "Tools" };
@@ -175,7 +169,7 @@ public partial class WorldLab : Node3D
             if (arg.StartsWith("--revision=")) _pinnedRevision = int.Parse(arg[11..], CultureInfo.InvariantCulture);
             if (arg.StartsWith("--world-smoke=")) _smokeDirectory = arg[14..];
             // Single screenshot: --world-shot=<png> --at=x,z [--view=yaw,pitch,zoom] [--msaa=0|2|4] [--fly-height=m] [--hour=h] [--menu=tab]
-            if (arg.StartsWith("--world-shot=")) { _shotPath = arg[13..]; _smokeDirectory = Path.GetDirectoryName(_shotPath) ?? "."; _atmosphere.StillShot = true; }
+            if (arg.StartsWith("--world-shot=")) { _shotPath = arg[13..]; _smokeDirectory = Path.GetDirectoryName(_shotPath) ?? ".";}
             if (arg.StartsWith("--at=")) { var v = arg[5..].Split(','); _shotAt = (double.Parse(v[0], CultureInfo.InvariantCulture), double.Parse(v[1], CultureInfo.InvariantCulture)); }
             if (arg.StartsWith("--extra-every=")) _extraEvery = float.Parse(arg[14..], CultureInfo.InvariantCulture);
             if (arg == "--extra-rebase") _extraRebase = true;
@@ -208,34 +202,15 @@ public partial class WorldLab : Node3D
             if (arg.StartsWith("--wet=")) { var v = arg[6..].Split(','); _shotWet = (float.Parse(v[0], CultureInfo.InvariantCulture), float.Parse(v[1], CultureInfo.InvariantCulture)); }
             // --dig=x0,z0,x1,z1,depth: a straight trench (negative depth raises a bank) for screenshots and tests
             if (arg.StartsWith("--dig=")) { var v = arg[6..].Split(',').Select(t => double.Parse(t, CultureInfo.InvariantCulture)).ToArray(); _shotDigs.Add((v[0], v[1], v[2], v[3], v[4])); }
-            // --clouds=cumulus,storm,mackerel,lens: force the cloud types (0..1 each) for screenshots; --storm-at=deg: the
-            // distant storms' bearing (0 = +X, 90 = +Z); --cloud-flash: lightning in a distant cell
+            // --clouds=0..1: this cloud cover whatever the weather
             if (arg.StartsWith("--cloud-drift=")) _atmosphere.CloudDrift = arg[14..].Split(',').Select(t => double.Parse(t, CultureInfo.InvariantCulture)).ToArray();
-            if (arg.StartsWith("--clouds=")) { var v = arg[9..].Split(',').Select(t => float.Parse(t, CultureInfo.InvariantCulture)).ToArray(); _atmosphere.ForceClouds = new Vector4(v[0], v[1], v[2], v[3]); }
-            if (arg.StartsWith("--storm-at=")) _atmosphere.ForceStormAzimuth = Mathf.DegToRad(float.Parse(arg[11..], CultureInfo.InvariantCulture));
-            if (arg == "--cloud-flash") _atmosphere.ShotFlash = true;
-            // --front=km,strength: an approaching rain front at this distance (bearing from --storm-at, else upwind)
-            if (arg.StartsWith("--front=")) { var v = arg[8..].Split(','); _atmosphere.ForceFront = new Vector2(float.Parse(v[0], CultureInfo.InvariantCulture), float.Parse(v[1], CultureInfo.InvariantCulture)); }
-            if (arg == "--shot-live") _atmosphere.LiveFog = true;
-            if (arg == "--dust-devil") AmbientLife.ForceDevil = true;
+            if (arg.StartsWith("--clouds=")) _atmosphere.ForceClouds = float.Parse(arg[9..], CultureInfo.InvariantCulture);
             if (arg.StartsWith("--wind=")) _cmdWindSpeed = Wind.ForceSpeed = float.Parse(arg[7..], CultureInfo.InvariantCulture);
-            if (arg.StartsWith("--ray-dev="))
-                foreach (var kv in arg[10..].Split(',').Select(t => t.Split('=')).Where(t => t.Length == 2))
-                {
-                    _atmosphere.RayDev[kv[0]] = float.Parse(kv[1], CultureInfo.InvariantCulture);
-                    _atmosphere.ApplyFogQuality();
-                }
-            if (arg.StartsWith("--mist-drift=") && arg[13..].Split(',') is [var mx, var mz])
-                _atmosphere.MistDrift = (double.Parse(mx, CultureInfo.InvariantCulture), double.Parse(mz, CultureInfo.InvariantCulture));
-            if (arg.StartsWith("--mist=") && arg[7..].Split(',') is { } mv)
-            {
-                _atmosphere.MistOverride = float.Parse(mv[0], CultureInfo.InvariantCulture);
-                _atmosphere.MistBankEverywhere = mv.Length > 1 && mv[1] == "1";
-            }
             if (arg.StartsWith("--wait=")) _shotWait = float.Parse(arg[7..], CultureInfo.InvariantCulture);
             if (arg == "--weather-probe") _weatherProbe = true;
             if (arg.StartsWith("--rain-here=")) _shotRainHere = float.Parse(arg[12..], CultureInfo.InvariantCulture);
             if (arg == "--face-sun") _faceSun = true;
+            if (arg == "--hide-hud") { _showHud = false; _hud.Visible = false; _help.Visible = false; }
             if (arg.StartsWith("--strike=")) _shotStrike = double.Parse(arg[9..], CultureInfo.InvariantCulture);
             if (arg.StartsWith("--thunder-wavs=")) _thunderWavs = arg[15..];
             if (arg.StartsWith("--tool=")) _tools.Select(int.Parse(arg[7..], CultureInfo.InvariantCulture));
@@ -443,7 +418,7 @@ public partial class WorldLab : Node3D
         _streamer.Configure(_sampler, _originX, _originZ);
         if (_horizon == null) { _horizon = new HorizonLand(); AddChild(_horizon); }
         _horizon.Configure(_sampler);
-        _water.Configure(_sampler, _streamer.WaterMaterial.RiverMaterial, _originX, _originZ); // (drawn as river: D284)
+        _water.Configure(_sampler, _streamer.WaterMaterial.Fresh, _originX, _originZ); // (drawn as river: D284)
         _rain = _shotRain && _shotPath == null; // a dump's Reproduce line carries --rain (H); shots start it later
         Teleport(start.X, start.Z);
         // Playing from a dump's Reproduce line (or a "Go to" launcher, D155): start at its place and view, not the world's
@@ -499,31 +474,18 @@ public partial class WorldLab : Node3D
     /// <summary>The weather at the player: fronts over game time, rain amount from the local climate, snow when cold.</summary>
     private void UpdateWeather(double delta, SkyState sky)
     {
-        // How closed the forest is around the player, for the exposure of light model 1 (4× a second; with the weather off too, so a switch
-        // to model 1 starts from the right value).
+        // How closed the forest is around the player (4× a second, with the weather off too).
         if ((_canopyTimer -= delta) <= 0)
         {
             _canopyTimer = .25;
             _atmosphere.Canopy = CanopyAround(PlayerX, PlayerZ);
-            // Trees in the rain (D213): the crowns within ~26 m of the camera, twice a second.
-            if (_sampler != null && _atmosphere.WantsCrowns && (_crownTimer -= .25) <= 0)
-            {
-                _crownTimer = .5;
-                var cam = _camera.GlobalPosition;
-                var crowns = new List<(float, float, float, float)>();
-                foreach (var t in Vegetation.TreesNear(_sampler, _originX + cam.X, _originZ + cam.Z, 26, DetailConfig.For(_sampler)))
-                {
-                    var (r, low) = _streamer.Trees.CrownOf(t.Species);
-                    crowns.Add(((float)(t.X - _originX), (float)(t.Z - _originZ), r * t.Scale, (float)t.Y + low * t.Scale));
-                }
-                _atmosphere.SetCrowns(crowns, cam);
-            }
         }
         // Molten lava round the nearest active volcano (terrain revision 31, D250; with or without weather).
         if (_sampler != null)
         {
-            _lavaMap ??= new LavaMap(this, _camera) { Wind = _atmosphere.Wind };
+            _lavaMap ??= new LavaMap(this) { Wind = _atmosphere.Wind };
             var camLava = _camera.GlobalPosition;
+            _lavaMap.Dark = _atmosphere.Night;
             _lavaMap.Update(_sampler, _originX + camLava.X, _originZ + camLava.Z, _originX, _originZ, _shotPath != null);
             // Sea stacks and arches off steep coasts (terrain revision 35, D266).
             _seaStacks ??= new SeaStackView(this);
@@ -531,17 +493,12 @@ public partial class WorldLab : Node3D
             // Falling water at waterfalls (D285).
             _waterfalls ??= new WaterfallView(this);
             _waterfalls.Update(_sampler, _originX + camLava.X, _originZ + camLava.Z, _originX, _originZ);
-            // Spray where fast river water breaks on stones (D292).
-            _riverSpray ??= new RiverSpray(this);
-            _riverSpray.Update(GetProcessDeltaTime(), _sampler, _streamer, _originX + camLava.X, _originZ + camLava.Z, _originX, _originZ);
             if (_rockKitShow == 0 && _generation == null && !_holding) RockKitShowcase();
         }
         if (!GameSettings.WeatherOn.On || _sampler == null)
         {
             _atmosphere.Precipitation = 0; _atmosphere.Snowing = false; _atmosphere.Thunder = false; _atmosphere.WeatherClouds = float.NaN;
-            // (and no weather map or wind left from before: the distant rain kept drawing it — Tom's dump 104752 — and a
-            // gale kept blowing over the lakes with the weather off — dumps 131735…131957)
-            WeatherMap.Disable(); WindMap.Disable();
+            WindMap.Disable(); // (or a gale kept blowing over the lakes with the weather off: dumps 131735…131957)
             _atmosphere.SetSimulatedWeather(null, 0, null, 0, 0);
             return;
         }
@@ -551,15 +508,13 @@ public partial class WorldLab : Node3D
         double groundSnow = _sampler.Plan.Biomes.Pool[ba].Snow * share + _sampler.Plan.Biomes.Pool[bb].Snow * (1 - share);
         // Screenshots run with the clock stopped; let the weather settle at once there.
         double gameHours = sky.Day * 24 + sky.Hour;
-        bool simulated = GameSettings.WeatherModel.Index == 1;
-        if (simulated)
         {
             if (_weatherField == null || _weatherFieldFor != _sampler)
             {
                 _weatherField = new WeatherField((ulong)_sampler.Plan.Manifest.Seed, _sampler.Plan.Climate);
                 _weatherFieldFor = _sampler;
             }
-            _weather.UpdateFromField(_weatherField, _shotPath != null ? 600 : delta, gameHours, PlayerX, PlayerZ, temperature, groundSnow, _shotPath != null);
+            _weather.Update(_weatherField, _shotPath != null ? 600 : delta, gameHours, PlayerX, PlayerZ, temperature, groundSnow, _shotPath != null);
             // The surface wind here (regional wind: systems, ridges, lee, valleys, coasts), sampled twice a second.
             _windTimer -= delta;
             if (_windTimer <= 0 || _shotPath != null)
@@ -570,30 +525,15 @@ public partial class WorldLab : Node3D
             var (sx, sz, speed) = _localWind;
             _atmosphere.SetSimulatedWeather(new Vector2((float)sx, (float)sz), (float)speed, _weather.NearCells, PlayerX, PlayerZ);
             _windMap ??= new WindMap();
-            _weatherMap ??= new WeatherMap();
             var camNow = _camera.GlobalPosition;
-            _weatherMap.Update(_weatherField, gameHours, _originX + camNow.X, _originZ + camNow.Z, delta, _shotPath != null);
             float ratio = (float)(_atmosphere.Wind.SteadySpeed / Math.Max(.5, _localWind.Speed));
             _windMap.Update(_weatherField, _sampler, gameHours, _originX + camNow.X, _originZ + camNow.Z, _originX, _originZ, ratio,
                 delta, _shotPath != null);
-        }
-        else
-        {
-            _weather.Update(_shotPath != null ? 600 : delta, gameHours, rain, temperature, groundSnow, (ulong)_sampler.Plan.Manifest.Seed);
-            _atmosphere.SetSimulatedWeather(null, 0, null, 0, 0);
-            WeatherMap.Disable();
-            WindMap.Disable();
         }
         _atmosphere.Precipitation = _shotRainHere >= 0 ? _shotRainHere : _weather.Precipitation;
         _atmosphere.Snowing = _weather.Snow;
         _atmosphere.Thunder = _weather.Thunder;
         _atmosphere.WeatherClouds = _weather.Cloudiness;
-        _atmosphere.Cumulus = _weather.Cumulus;
-        _atmosphere.DistantStorm = _weather.DistantStorm;
-        _atmosphere.StormComing = _weather.StormComing;
-        _atmosphere.Mackerel = _weather.Mackerel;
-        _atmosphere.FrontHours = _weather.FrontHours;
-        _atmosphere.FrontStrength = _weather.FrontStrength;
     }
 
     /// <summary>--weather-probe: two game days of the simulated weather at the start point, printed (and a rain map).</summary>
@@ -662,22 +602,16 @@ public partial class WorldLab : Node3D
         builder.Free();
     }
 
-    private double _peakTimer, _peakX = double.NaN, _peakZ, _reliefX = double.NaN, _reliefZ;
-    private Vector2 _reliefWind;
-
-    /// <summary>
-    /// The land for the clouds (Atmosphere.SetRelief): 64 × 64 coarse heights over 64 km around the player, and how
-    /// much the wind climbs there (windward slopes). Rebuilt after moving 12 km or when the wind turns by ~25°.
-    /// </summary>
     private double _regionalTimer;
 
-    /// <summary>The land's mean height above the sea within ~10 km (Atmosphere.CloudBaseAboveSea, D161): 9 × 9 coarse
+    /// <summary>The land's mean height above the sea within ~10 km (Atmosphere.RegionalGround, D161): 9 × 9 coarse
     /// samples every two seconds.</summary>
     private void UpdateRegionalGround(double delta)
     {
         if (_sampler == null || (_regionalTimer -= delta) > 0) return;
         _regionalTimer = 2;
         double sea = _sampler.Plan.Profile.SeaLevel, sum = 0;
+        _atmosphere.SeaLevel = (float)sea;
         int n = 0;
         for (int j = -4; j <= 4; j++)
             for (int i = -4; i <= 4; i++)
@@ -687,72 +621,6 @@ public partial class WorldLab : Node3D
                 if (double.IsFinite(h)) { sum += Math.Max(0, h); n++; }
             }
         if (n > 0) _atmosphere.RegionalGround = (float)(sum / n);
-    }
-
-    private void UpdateRelief()
-    {
-        if (_sampler == null) return;
-        var wd = _atmosphere.Wind.Direction;
-        bool moved = double.IsNaN(_reliefX) || Math.Abs(PlayerX - _reliefX) + Math.Abs(PlayerZ - _reliefZ) > 12000;
-        if (!moved && wd.Dot(_reliefWind) > .9f) return;
-        _reliefX = PlayerX; _reliefZ = PlayerZ; _reliefWind = wd;
-        const int N = 64; const float Size = 64000; double cell = Size / N, sea = _sampler.Plan.Profile.SeaLevel;
-        var h = new double[(N + 2) * (N + 2)];
-        for (int j = 0; j < N + 2; j++)
-            for (int i = 0; i < N + 2; i++)
-                h[j * (N + 2) + i] = Math.Max(0, _sampler.MacroHeight(_reliefX + (i - .5 - N / 2.0) * cell, _reliefZ + (j - .5 - N / 2.0) * cell) - sea);
-        var data = new byte[N * N * 4];
-        for (int j = 0; j < N; j++)
-            for (int i = 0; i < N; i++)
-            {
-                double c = h[(j + 1) * (N + 2) + i + 1];
-                double gx = (h[(j + 1) * (N + 2) + i + 2] - h[(j + 1) * (N + 2) + i]) / (2 * cell);
-                double gz = (h[(j + 2) * (N + 2) + i + 1] - h[j * (N + 2) + i + 1]) / (2 * cell);
-                double up = -(gx * wd.X + gz * wd.Y); // the ground rises into the wind's path: + where the wind climbs
-                int k = (j * N + i) * 4;
-                data[k] = (byte)Math.Clamp(c / 4000 * 255, 0, 255);
-                data[k + 1] = (byte)Math.Clamp(Math.Max(0, up) / .08 * 255, 0, 255);
-                data[k + 3] = 255;
-            }
-        _atmosphere.SetRelief(Image.CreateFromData(N, N, false, Image.Format.Rgba8, data), _reliefX, _reliefZ, Size);
-    }
-
-    /// <summary>
-    /// The highest peak within ~18 km and how far it rises above the land around the player (lenticular clouds stand
-    /// over it in strong wind): a coarse ring search every few seconds, at once after a jump.
-    /// </summary>
-    private void UpdatePeak(double delta)
-    {
-        if (_sampler == null) return;
-        _peakTimer -= delta;
-        bool jumped = double.IsNaN(_peakX) || Math.Abs(PlayerX - _peakX) + Math.Abs(PlayerZ - _peakZ) > 1500;
-        if (_peakTimer > 0 && !jumped) return;
-        _peakTimer = 4; _peakX = PlayerX; _peakZ = PlayerZ;
-        double bestH = double.MinValue, bx = 0, bz = 0, sum = 0;
-        int n = 0;
-        // (from 5 km out: a lens right overhead is just a grey ceiling; one over a peak a few kilometres away shows its shape)
-        foreach (double r in new[] { 5000.0, 8000.0, 12000.0, 17000.0, 23000.0 })
-            for (int i = 0; i < 20; i++)
-            {
-                double a = i * Math.Tau / 20 + r * 1e-4;
-                double x = PlayerX + Math.Cos(a) * r, z = PlayerZ + Math.Sin(a) * r;
-                double h = _sampler.Height(x, z, 200);
-                sum += h; n++;
-                if (h > bestH) { bestH = h; bx = x; bz = z; }
-            }
-        double around = Math.Max(sum / n, _sampler.Plan.Profile.SeaLevel);
-        _atmosphere.Peak = new Vector3((float)bx, (float)bestH, (float)bz);
-        _atmosphere.PeakRelief = (float)(bestH - around);
-        _atmosphere.SeaLevel = (float)_sampler.Plan.Profile.SeaLevel;
-        if (_shotPath != null) GD.Print($"Peak {bx:0} {bestH:0} {bz:0}, {Math.Sqrt((bx - PlayerX) * (bx - PlayerX) + (bz - PlayerZ) * (bz - PlayerZ)):0} m away, relief {bestH - around:0} m");
-    }
-
-    /// <summary>A biome's sky mood: tint (rgb) and haze (a) — neutral when the biome sets none.</summary>
-    private static Vector4 Mood(ResolvedBiome b)
-    {
-        var a = b.Def.Atmosphere;
-        var (r, g, bl) = a.SkyTint is { } hex ? BiomeRegistry.Hex(hex) : (1f, 1f, 1f);
-        return new Vector4(r, g, bl, (float)a.Haze);
     }
 
     private void Gallery()
@@ -795,7 +663,7 @@ public partial class WorldLab : Node3D
         return (float)h;
     }
 
-    private double _canopyTimer, _crownTimer;
+    private double _canopyTimer;
 
     /// <summary>0 open … 1 closed forest: forest density at the player and six points 10 m around.</summary>
     private float CanopyAround(double x, double z)
@@ -826,30 +694,15 @@ public partial class WorldLab : Node3D
         _holding = true; // wait for ground collision before gravity
     }
 
-    // Wakes in the water around the player (experimental 2 draws them).
-    private readonly Wakes _wakes = new();
     private readonly Vector4[] _riverRocks = new Vector4[32];
-    private Vector2 _wakeCurrent;
-    private double _wakeCurrentAge = 1;
 
-    private void UpdateWakes(float dt, double level)
+    /// <summary>Stones standing in rivers near the camera, for the foam round them (D290).</summary>
+    private void UpdateRiverRocks()
     {
-        if (GameSettings.WaterStyle.Index < 2) return;
-        float feet = _player.Position.Y;
-        bool inWater = !_fly && !double.IsNaN(level) && feet < level + .05 && level - feet < 2.6;
-        // The local current (a few terrain samples): refreshed a few times a second.
-        _wakeCurrentAge += dt;
-        if (inWater && _wakeCurrentAge > .2) { _wakeCurrent = Wakes.CurrentAt(_sampler!, PlayerX, PlayerZ); _wakeCurrentAge = 0; }
-        _wakes.Update(dt, _atmosphere.OceanTime, _player.Position, _player.Velocity, inWater, inWater ? _wakeCurrent : Vector2.Zero);
-        _wakes.Apply(_streamer.WaterMaterial, _player.Position);
-        // Rocks standing in rivers near the camera, for the river water's foam round them (D290).
-        {
-            var cam = _camera.GlobalPosition;
-            int n = _streamer.NearRiverRocks(_originX + cam.X, _originZ + cam.Z, _riverRocks);
-            var river = _streamer.WaterMaterial[WaterMaterials.River];
-            river.SetShaderParameter("river_rocks", _riverRocks);
-            river.SetShaderParameter("river_rock_count", n);
-        }
+        var cam = _camera.GlobalPosition;
+        int n = _streamer.NearRiverRocks(_originX + cam.X, _originZ + cam.Z, _riverRocks);
+        _streamer.WaterMaterial.Fresh.SetShaderParameter("river_rocks", _riverRocks);
+        _streamer.WaterMaterial.Fresh.SetShaderParameter("river_rock_count", n);
     }
 
     private void Rebase(double x, double z, bool force = false)
@@ -859,7 +712,6 @@ public partial class WorldLab : Node3D
         var shift = new Vector3((float)(_originX - ox), 0, (float)(_originZ - oz));
         _originX = ox; _originZ = oz;
         _player.Position += shift; _stepFrom += shift; _stepTo += shift;
-        _wakes.Shift(shift);
         _streamer.Rebase(ox, oz);
         _water.Rebase(ox, oz);
     }
@@ -868,7 +720,6 @@ public partial class WorldLab : Node3D
 
     private void OnSettingChanged(Setting s)
     {
-        if (s == GameSettings.RockShading) { RockMeshes.Reshade(); _seaStacks?.Reshade(); }
         if (s.Rebuild) _streamer.Refresh();
         if (_net?.Server != null && GameSettings.AffectsWorld(s)) _net.Server.SettingsChanged();
     }
@@ -882,7 +733,7 @@ public partial class WorldLab : Node3D
         // Static caches of Godot resources (tree, rock and prop meshes, materials) must be freed while the engine is
         // still alive; left to the .NET finalizers at process exit they intermittently crashed on quit (as the valley
         // game already handles in Main).
-        RockMeshes.Release(); ObjectCollision.Release(); GameplayModels.Release(); RockTextureArray.Release(); GroundTextures.Release(); Flora.Release(); WoodlandAssets.Release(); PlantLibrary.Release(); CoverPlants.Release(); Visuals.ReleaseMaterials();
+        RockMeshes.Release(); ObjectCollision.Release(); GameplayModels.Release(); RockTextureArray.Release(); GroundTextures.Release(); Waves.Release(); WoodlandAssets.Release(); PlantLibrary.Release(); CoverPlants.Release(); Visuals.ReleaseMaterials();
         // Tens of thousands of wrappers (tiles' MultiMeshes, collision shapes) are still referenced from C#: finalised
         // after Godot's C# layer shut down they aborted the quit (FATAL in _instance_binding_free_callback, 1-2 in 10
         // collision test runs). Collect them now, while the engine is alive.
@@ -961,14 +812,11 @@ public partial class WorldLab : Node3D
         UpdateWeather(delta, sky);
         WeatherTestApply();
         _hitch.Mark("weather");
-        UpdatePeak(delta);
-        UpdateRelief();
         UpdateRegionalGround(delta);
-        UpdateAirMap();
         if (!_timeSlider.HasFocus()) _timeSlider.SetValueNoSignal(sky.Hour);
-        _atmosphere.Update(delta, sky, _originX + cam.X, _originZ + cam.Z, _originX, _originZ, cam);
+        _atmosphere.Update(delta, sky, _originX, _originZ, cam);
         _hitch.Mark("atmosphere");
-        if (GameSettings.WeatherModel.Index == 1 && GameSettings.WeatherOn.On)
+        if (GameSettings.WeatherOn.On)
         {
             if (_lightning == null)
             {
@@ -980,12 +828,9 @@ public partial class WorldLab : Node3D
             _lightning.Step(delta, sky.Day * 24 + sky.Hour, _atmosphere.Cells, false, _atmosphere.Snowing, cam, _originX, _originZ,
                 _atmosphere.Precipitation, _atmosphere.Wind.Speed, _atmosphere.Wind.Gust);
         }
-        else if (_lightning != null && !_testLightning) { _lightning.QueueFree(); _lightning = null; RenderingServer.GlobalShaderParameterSet("lightning", Vector4.Zero); }
+        else if (_lightning != null && !_testLightning) { _lightning.QueueFree(); _lightning = null; }
         WeatherTestStep(delta, sky, cam);
-        if (GameSettings.GroundFog.Index > 0)
-            _mist.Update(_sampler, PlayerX, PlayerZ, _originX, _originZ, _atmosphere.MistAmount, (float)_sampler.Height(PlayerX, PlayerZ, 8), _atmosphere.MistColour);
-        else _mist.Visible = false;
-        _hitch.Mark("lightning, mist");
+        _hitch.Mark("lightning");
         UpdateUnderwater(cam);
         _hudTimer -= delta;
         if (_hudTimer <= 0) { _hudTimer = .2; UpdateHud(); }
@@ -993,8 +838,6 @@ public partial class WorldLab : Node3D
         _hitch.End($"at {PlayerX:0}, {PlayerZ:0}");
         if (_findSitesPending && _sampler != null && _generation == null && !_holding) { _findSitesPending = false; FindSites(); }
         if (_clearSpotPending && _sampler != null && _generation == null && !_holding) { _clearSpotPending = false; ClearSpot(); }
-        if (_raySpotPending && _sampler != null && _generation == null && !_holding) { _raySpotPending = false; RaySpot(); }
-        if (_presetsTestPending && _sampler != null) PresetsTest();
         if (_playHeightPending && _sampler != null && _generation == null && !_holding) { _playHeightPending = false; SetFly(true); _player.Position += Vector3.Up * _shotHeight; }
         if (_playAtReport && !_playHeightPending && _sampler != null && _generation == null && !_holding)
         {
@@ -1021,23 +864,10 @@ public partial class WorldLab : Node3D
         double level = t.Water != WaterKind.None ? t.WaterLevel : double.NaN;
         float simulated = _water.Sim?.SurfaceAt(x, z) ?? float.NaN;
         if (!float.IsNaN(simulated) && (double.IsNaN(level) || simulated > level)) { level = simulated; if (kind == WaterKind.None) kind = WaterKind.River; }
-        if (t.Water is WaterKind.Ocean or WaterKind.Lake && !double.IsNaN(level))
+        if (t.Water == WaterKind.Ocean && !double.IsNaN(level))
         {
-            // Waves in the shader's scene-local coordinates (the float origin), so the surface matches what is drawn.
-            double lx = x - _originX, lz = z - _originZ, depth = level - t.Height, time = _atmosphere.OceanTime;
-            if (GameSettings.WaterStyle.Index >= 1)
-            {
-                bool sea = t.Water == WaterKind.Ocean;
-                var (gx, gz, exposure) = sea ? WaterShore.CoastAt(_sampler, x, z, depth) : (0f, 0f, 1f);
-                double fetch = sea ? 1e5 : t.WaterBody >= 0 && t.WaterBody < _sampler.Plan.Hydrology.Lakes.Count ? Math.Sqrt(_sampler.Plan.Hydrology.Lakes[t.WaterBody].Area) : 0;
-                var wind = _atmosphere.Wind.Direction;
-                level += GameSettings.WaterStyle.Index >= 3 && _atmosphere.Ocean != null
-                    ? WaterShore.Height3(_atmosphere.Ocean, x, z, lx, lz, time, Math.Min(depth, 20), sea, exposure, gx, gz, _atmosphere.Spectrum.SeaState)
-                    : GameSettings.WaterStyle.Index >= 2
-                    ? WaterShore.Height2(_atmosphere.Spectrum, lx, lz, time, Math.Min(depth, 20), sea, !sea, fetch, exposure, gx, gz, wind.X, wind.Y)
-                    : WaterShore.Height(_atmosphere.Waves, lx, lz, time, Math.Min(depth, 20), sea, !sea, fetch, exposure, gx, gz);
-            }
-            else level += _atmosphere.Waves.Height(lx, lz, time, depth, t.Water == WaterKind.Lake);
+            double depth = level - t.Height;
+            level += Waves.Height(x, z, _atmosphere.OceanTime, depth, WaterShore.CoastAt(_sampler, x, z, depth), _atmosphere.SeaState);
         }
         return level;
     }
@@ -1047,27 +877,11 @@ public partial class WorldLab : Node3D
     private void UpdateUnderwater(Vector3 cam)
     {
         if (_sampler == null) return;
-        double level = WaterSurface(_originX + cam.X, _originZ + cam.Z, out var kind);
+        double level = WaterSurface(_originX + cam.X, _originZ + cam.Z, out _);
         _cameraDepth = double.IsNaN(level) ? 0 : (float)(level - cam.Y);
-        _atmosphere.SetUnderwater(_cameraDepth, kind);
-        // The nearest water surface for raindrop splashes: under the camera, else in rings 12 and 24 m around.
-        _splashTimer -= GetProcessDeltaTime();
-        if (_splashTimer <= 0)
-        {
-            _splashTimer = .25;
-            double found = level;
-            for (int ring = 1; ring <= 2 && double.IsNaN(found); ring++)
-                for (int i = 0; i < 8 && double.IsNaN(found); i++)
-                {
-                    double a = i * Math.Tau / 8;
-                    found = WaterSurface(_originX + cam.X + Math.Cos(a) * 12 * ring, _originZ + cam.Z + Math.Sin(a) * 12 * ring, out _);
-                }
-            _splashLevel = (float)found;
-        }
-        _atmosphere.SetSplashSurface(_splashLevel, cam);
+        _atmosphere.SetUnderwater(_cameraDepth);
+        RenderingServer.GlobalShaderParameterSet("water_surface", double.IsNaN(level) ? -100000f : (float)level);
     }
-    private double _splashTimer;
-    private float _splashLevel = float.NaN;
 
     private Vector3 _lastGoodPosition;
 
@@ -1120,7 +934,6 @@ public partial class WorldLab : Node3D
         // Swim on the waves (the same waves the water shader draws).
         double level = WaterSurface(PlayerX, PlayerZ, out _);
         _swimming = !_fly && !double.IsNaN(level) && level - feet > 1.25;
-        _footWater = !double.IsNaN(level) && level - feet > -.05 ? 1 : _atmosphere.PuddleAt * .6f;
 
         if (_fly)
         {
@@ -1180,7 +993,7 @@ public partial class WorldLab : Node3D
         if (!_fly && !_swimming) StepUp(move, sprint ? 11 : 5, dt);
         PushObjects(delta); // (walking into a fallen trunk pushes it)
         _physicsHitch.Mark("move");
-        UpdateWakes(dt, level);
+        UpdateRiverRocks();
         // Never fall through the world if collision has not streamed in yet (e.g. after very fast flight): back onto
         // the collision surface (or the terrain height without collision), and stop the fall.
         var ground = _sampler.Sample(PlayerX, PlayerZ).Height;
@@ -1198,17 +1011,6 @@ public partial class WorldLab : Node3D
 
         // Character: face the direction of travel, swing limbs.
         _me.Animate(dt, _player.Velocity, _fly, holdFacing: FirstPerson);
-        // Wet in the rain (D215): out in it the clothes soak in ~40 s of a downpour (a few minutes of drizzle), under cover
-        // or a thick canopy much slower; swimming soaks at once; drying ~4 min, a little faster under cover.
-        if (GameSettings.WetLook.Index == 1)
-        {
-            float rain = _atmosphere.Snowing ? 0 : Mathf.Clamp(_atmosphere.Precipitation, 0, 1);
-            float exposed = (1 - _atmosphere.Sheltered) * (1 - .6f * Mathf.Clamp(_atmosphere.Canopy, 0, 1));
-            if (_swimming) _me.Wet = 1;
-            else if (rain > .02f && exposed > .2f) _me.Wet = Mathf.Min(1, _me.Wet + dt / 60 * (.3f + rain * 1.7f) * exposed);
-            else _me.Wet = Mathf.Max(0, _me.Wet - dt / 240 * (1 + _atmosphere.Sheltered * .5f));
-        }
-        else _me.Wet = 0;
         _physicsHitch.End($"at {PlayerX:0}, {PlayerZ:0}");
     }
 
@@ -1362,14 +1164,10 @@ public partial class WorldLab : Node3D
         var (ba, bb, share) = biomes.Sample(PlayerX, PlayerZ);
         var (temperature, rain) = _sampler.Plan.Climate.At(PlayerX, PlayerZ, t.Height - _sampler.Plan.Profile.SeaLevel);
         where += $"\nBiome {biomes.Pool[ba].Def.Name}" + (bb != ba && share < .95 ? $" ({share * 100:0} %, → {biomes.Pool[bb].Def.Name})" : "") +
-            $" · {temperature:0} °C, {rain:0} mm/yr" + (_atmosphere.MistAmount > .02f ? $" · mist {_atmosphere.MistAmount:0.00}" : "");
-        _atmosphere.SetBiomeMood(Mood(biomes.Pool[ba]) * (float)share + Mood(biomes.Pool[bb]) * (float)(1 - share));
-        _atmosphere.Life?.SetBiome(biomes.Pool[ba].Def.Id, (float)share);
-        if (_atmosphere.Life is { GroundY: null } life) life.GroundY = (x, z) => (float)_sampler.Height(x + _originX, z + _originZ);
-        // Rain splashes (D207) and shelter (D211): the first surface straight down that rain lands on — terrain, rocks, built
-        // pieces, roofs — else the terrain. Trunks, logs and bushes (cylinders, capsules) are passed through: on a trunk a
-        // splash stood in the air on its collider's top, and in the cover map each trunk left a dry column in the rain.
-        _atmosphere.GroundY ??= (x, z) => (float)(_sampler?.Height(x + _originX, z + _originZ) ?? 0);
+            $" · {temperature:0} °C, {rain:0} mm/yr";
+        // Shelter (D211): the first surface straight down that rain lands on — terrain, rocks, built
+        // pieces, roofs — else the terrain. Trunks, logs and bushes (cylinders, capsules) are passed through: each
+        // trunk left a dry column in the rain.
         _atmosphere.SurfaceY ??= (x, z) =>
         {
             var space = _player.GetWorld3D().DirectSpaceState;
@@ -1388,11 +1186,6 @@ public partial class WorldLab : Node3D
             }
             return (float)(_sampler?.Height(x + _originX, z + _originZ) ?? from.Y - 40);
         };
-        LightProfiles.SetTarget(LightProfiles.For(biomes.Pool[ba].Def.Id), LightProfiles.For(biomes.Pool[bb].Def.Id), (float)share);
-        static float MistOf(ResolvedBiome b) => (float)Math.Clamp(b.Def.Atmosphere.Mist + .5 * b.Def.Atmosphere.Fog, 0, 1);
-        float nearWater = t.Water != WaterKind.None ? 1 : _sampler.Plan.Hydrology.NearestRiver(PlayerX, PlayerZ, 300, out var near) ? 1 - (float)(near.Distance / 300) : 0;
-        _atmosphere.SetMist((float)t.Height, MistOf(biomes.Pool[ba]) * (float)share + MistOf(biomes.Pool[bb]) * (float)(1 - share), nearWater);
-        _atmosphere.SetClimateRain((float)rain);
         string mode = _fly ? (_noclip ? "Fly + noclip" : "Fly") : _swimming ? "Swimming" : "Walk";
         var (dayHours, dayShare) = GameClock.Daylight(_sampler.Plan.Climate.Latitude(PlayerZ));
         var wind = _atmosphere.Wind;
@@ -1474,7 +1267,7 @@ public partial class WorldLab : Node3D
                     _lightning.StrikeNear(_camera.GlobalPosition, -_camera.GlobalBasis.Z, _originX, _originZ);
                     _status = "Lightning (dev): a strike ahead — count the seconds to the thunder (×343 m).";
                 }
-                else if (!_menu.Visible) _status = "Lightning needs Settings → Simulation → Weather model: simulated.";
+                else if (!_menu.Visible) _status = "Lightning needs the weather on (Settings).";
                 break;
             case Key.F9: DebugDump(); break;
             case Key.F5: SaveWorld("quicksave"); break;
@@ -1483,38 +1276,6 @@ public partial class WorldLab : Node3D
     }
 
     private bool _gridShown;
-
-    /// <summary>Settings presets (D157): pick a built-in or your own and load it; save the current settings under a name.</summary>
-    private Control BuildPresetRow()
-    {
-        var row = new HBoxContainer();
-        row.AddChild(new Label { Text = "Preset", TooltipText = "Built-in presets set every look and performance setting; your own presets are saved with a name (time, weather, interface, window and audio are not part of a preset)." });
-        var list = new OptionButton { CustomMinimumSize = new Vector2(220, 0) };
-        var presets = new List<SettingPresets.Preset>();
-        void Refill(string? select = null)
-        {
-            presets = SettingPresets.All();
-            list.Clear();
-            for (int i = 0; i < presets.Count; i++)
-            {
-                list.AddItem(presets[i].BuiltIn ? presets[i].Name : presets[i].Name + "  (yours)");
-                if (select != null && presets[i].Name == select) list.Select(i);
-            }
-        }
-        Refill();
-        var load = new Button { Text = "Load", TooltipText = "Set every look and performance setting from the chosen preset." };
-        load.Pressed += () => { if (list.Selected >= 0 && list.Selected < presets.Count) _status = SettingPresets.Apply(presets[list.Selected]); };
-        var delete = new Button { Text = "Delete", TooltipText = "Delete the chosen preset (only your own)." };
-        delete.Pressed += () => { if (list.Selected >= 0 && list.Selected < presets.Count) { _status = SettingPresets.Delete(presets[list.Selected]); Refill(); } };
-        var name = new LineEdit { PlaceholderText = "new preset name", CustomMinimumSize = new Vector2(200, 0) };
-        var save = new Button { Text = "Save as", TooltipText = "Save the current look and performance settings as your own preset (the same name replaces it)." };
-        save.Pressed += () => { _status = SettingPresets.Save(name.Text); Refill(name.Text.Trim()); };
-        name.TextSubmitted += _ => save.EmitSignal(BaseButton.SignalName.Pressed);
-        row.AddChild(list); row.AddChild(load); row.AddChild(delete);
-        row.AddChild(new VSeparator());
-        row.AddChild(name); row.AddChild(save);
-        return row;
-    }
 
     private void SetFly(bool fly) { _fly = fly; _flyToggle.SetPressedNoSignal(fly); if (!fly) SetNoclip(false); if (fly) { _crouch = false; _me.Crouching = false; } }
     private void SetNoclip(bool noclip) { _noclip = noclip; _noclipToggle.SetPressedNoSignal(noclip); _player.CollisionMask = noclip ? 0u : 1u; if (noclip) SetFly(true); }
@@ -1589,7 +1350,6 @@ public partial class WorldLab : Node3D
         sb.AppendLine($"  {_worldArgs} --at={F(PlayerX)},{F(PlayerZ)} --view={F(_yaw)},{F(_pitch)},{F(_zoom)} --day={_clock.Day} --hour={F(_clock.Hour)}" +
             (_fly ? $" --fly-height={F(fly)}" : "") + (_rain ? " --rain" : "") + (_me.Torch.Lit ? " --torch" : "") +
             $" --cloud-drift={string.Join(",", _atmosphere.CloudDrift.Select(v => v.ToString("R", c)))}" +
-            $" --mist-drift={_atmosphere.MistDrift.X.ToString("R", c)},{_atmosphere.MistDrift.Z.ToString("R", c)}" +
             $" --wet={F(_atmosphere.Wetness.Wetness)},{F(_atmosphere.Wetness.Puddles)} {settings}");
         File.WriteAllText(path, sb.ToString());
         Screenshot(Path.Combine(dir, $"dump-{stamp}.png"));
@@ -1614,9 +1374,7 @@ public partial class WorldLab : Node3D
         _player = new CharacterBody3D { Name = "AldenWayfarer", // the first explorer (docs/HALL_OF_FAME.md)
              CollisionLayer = 2, CollisionMask = 1, FloorSnapLength = .6f, FloorMaxAngle = Mathf.DegToRad(50) };
         _player.AddChild(new CollisionShape3D { Position = Vector3.Up * .9f, Shape = new CapsuleShape3D { Radius = .3f, Height = 1.8f } });
-        _me = new Character(new Color("526b61"), _atmosphere.Wind) { OwnWet = true };
-        // (footstep splashes on wet ground and in shallow water, D215)
-        _me.Footfall += foot => _atmosphere.FootSplash(foot, _footWater);
+        _me = new Character(new Color("526b61"), _atmosphere.Wind);
         _player.AddChild(_me);
         Engine.PhysicsJitterFix = 0; // (it bends the steps' timing, which the drawing between steps needs exact)
         _me.Torch.Lit = OS.GetCmdlineUserArgs().Contains("--torch");
@@ -1775,7 +1533,6 @@ public partial class WorldLab : Node3D
         var settings = new VBoxContainer { Name = "Settings" };
         tabs.AddChild(settings);
         settings.AddChild(new Label { Text = "Saved automatically. Detail and distance changes rebuild the terrain in the background.", Modulate = new Color(1, 1, 1, .7f) });
-        settings.AddChild(BuildPresetRow());
         settings.AddChild(SettingsUi.List(GameSettings.All.Where(s => s.Section is not ("Audio" or "Display")), GameSettings.ResetSection));
 
         // ---- Display (Tom, 2026-10-11: native resolution, window modes, aspect ratios, UI scale; saved)
@@ -1894,8 +1651,7 @@ public partial class WorldLab : Node3D
             else if (_smokeStage == 2 && (settled || _smokeTimer > 240) && _smokeTimer > 1.5 && _simTime >= _shotWait)
             {
                 GD.Print($"SCATTER grass={_streamer.GrassCommitted} rocks={_streamer.RocksCommitted} props={_streamer.PropsCommitted} farTrees={_streamer.FarTreesCommitted}");
-                GD.Print("AIR_STATE " + _atmosphere.DebugInfo().Split('\n').FirstOrDefault(l => l.StartsWith("Air load")));
-                GD.Print("MOON_STATE " + _atmosphere.MoonInfo);
+                GD.Print("AIR_STATE " + _atmosphere.DebugInfo());
                 Screenshot(_shotPath);
                 if (OS.GetCmdlineUserArgs().Contains("--dump")) DebugDump();
                 if (_extraYaws.Count == 0) GetTree().Quit(0);

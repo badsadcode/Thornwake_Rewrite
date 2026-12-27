@@ -26,7 +26,6 @@ public partial class WorldLab
     private readonly Dictionary<int, (double X, double Z)> _trackLast = new();
     private double _scanAt = -1e9;
     private Node3D? _scanRoot;
-    private MeshInstance3D? _scanRing;
     private MultiMeshInstance3D? _trackPrints;
     private readonly List<(Label3D Label, double Distance)> _scanMarks = new();
     private StandardMaterial3D? _printMat;
@@ -143,19 +142,8 @@ public partial class WorldLab
         if (_scanRoot == null) return;
         _scanRoot.Visible = on;
         if (!on) return;
-        // The ring: out to the radius in a second, fading.
+        // The wave: out to the radius in a second, fading.
         float reach = (float)(ScanRadius * Math.Min(1, age / 1.0));
-        if (_scanRing == null)
-        {
-            var mat = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-                AlbedoColor = new Color(.6f, .9f, 1f, .5f), CullMode = BaseMaterial3D.CullModeEnum.Disabled };
-            _scanRing = new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = .97f, OuterRadius = 1f, Rings = 64, RingSegments = 4 }, MaterialOverride = mat,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-            _scanRoot.AddChild(_scanRing);
-        }
-        // The look of the wave (setting): the sonar shader over everything, or build 68's ring.
-        bool sonar = GameSettings.ScanLook.Index == 0;
-        _scanRing.Visible = age < 1.2 && !sonar;
         if (_scanWave == null)
         {
             _waveMat = new ShaderMaterial { Shader = GD.Load<Shader>("res://Game/Rewrite/ScanWave.gdshader") };
@@ -164,7 +152,7 @@ public partial class WorldLab
             _camera.AddChild(_scanWave); // (always in view; its shader covers the screen)
         }
         // (Tom, build 74: the wave and its tint gone by 3 s, leaving the marks and glows; build 69–74: 6 s)
-        _scanWave.Visible = sonar && age < 3;
+        _scanWave.Visible = age < 3;
         _waveMat!.SetShaderParameter("origin", new Vector3((float)(_scanX - _originX), (float)_scanY, (float)(_scanZ - _originZ)));
         _waveMat.SetShaderParameter("radius", (float)(ScanRadius * Math.Min(1.15, age / 1.4)));
         _waveMat.SetShaderParameter("max_radius", (float)ScanRadius);
@@ -185,9 +173,6 @@ public partial class WorldLab
             c.Visible = cx * cx + cz * cz <= reach * reach;
         }
         if (age > 12) { foreach (var id in _glowing) if (_animalViews.TryGetValue(id, out var gv)) gv.SetGlow(null); _glowing.Clear(); ClearItemGlows(); }
-        _scanRing.Position = _player.Position + Vector3.Up * .3f;
-        _scanRing.Scale = new Vector3(Math.Max(.1f, reach), 1 + reach * .04f, Math.Max(.1f, reach));
-        ((StandardMaterial3D)_scanRing.MaterialOverride).AlbedoColor = new Color(.6f, .9f, 1f, .5f * (1 - (float)Math.Min(1, age / 1.2)));
         float fade = (float)Math.Clamp((ScanSeconds - age) / 5, 0, 1);
         foreach (var (label, dist) in _scanMarks)
         {

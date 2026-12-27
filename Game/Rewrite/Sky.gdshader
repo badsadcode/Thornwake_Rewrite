@@ -1,253 +1,176 @@
-// Sky with drifting clouds for the rewrite world. The main cloud field is a tileable noise texture laid on a plane
-// ~1.6 km above the ground; the same texture (offset along the sun direction) casts the cloud shadows on the land
-// (Atmosphere.cs), so shadows match the clouds above. Cloud positions/coverage come from global uniforms: updating
-// them every frame does not dirty this material (which would re-bake the sky's radiance map each frame).
-//
-// Cloud quality (setting "Clouds"):
-//   0 one layer   — the main layer only (build 10 look);
-//   1 layered     — + high, thin, streaky cirrus drifting slowly on another heading and low, ragged, fast clouds
-//                   under the main deck: different speeds and heights give wind and depth;
-//   2 volumetric  — experimental: the main deck ray-marched as a 1.3–2.4 km thick volume lit by the sun (self
-//                   shadowing, silver lining, darker bases), at half resolution; high and low layers as in 1.
-//   3 volumetric v2 — round 29: the same volume, also drawn in front of the scene by CloudsNear.gdshader (depth-aware),
-//                   so clouds come down onto the mountains, wrap summits and can be flown into; ray offsets from
-//                   interleaved gradient noise. The sky draws the part beyond the scene.
-// Biome moods: a global tint (rgb) and haze (a) set by Atmosphere.cs from the biome around the player (option).
+// The sky, after Salt & Timber's: its colour worked out from sunlight scattering in the air, one deck of clouds marched
+// through the cloud map that also throws their shadows, stars and the moon. All light in here is multiplied by the hour's
+// exposure (Atmosphere.cs), like the sun's own, so torches and lava keep their strength day and night.
 shader_type sky;
-render_mode use_debanding, use_half_res_pass, use_quarter_res_pass;
-// Cloud look "reference" (round 32): Godot fogs the half-resolution pass as well as the full one (sky.glsl: only the
-// cubemap passes skip fog), so the clouds drawn there were veiled twice — depth fog and volumetric fog — and in front of
-// the land (CloudsNear) only once: greyer, flatter clouds in the sky and a seam between the two. Both fogs are affine per
-// pixel, x·A + B. The half-resolution pass writes the clouds × FOG_UNDO_K (B becomes negligible), the quarter-resolution
-// pass writes FOG_UNDO_K alone (its fogged value is K·A + B ≈ K·A), and the full pass divides: the clouds unfogged, fogged
-// once there with the rest of the sky. (FOG_UNDO_K keeps bright clouds × K well inside the half floats' range.)
-#define FOG_UNDO_K 2048.0
+render_mode use_half_res_pass, use_debanding;
+#include "res://Game/Rewrite/Common.gdshaderinc"
 
-#define SKY_LIGHT0_COLOR LIGHT0_COLOR
-// Test (--cloud-split-test, CloudsNear.gdshader): the left half of the screen leaves its volumetric clouds to CloudsNear.
-uniform int split_test = 0;
-#include "res://Game/Rewrite/SkyCommon.gdshaderinc"
+uniform sampler3D billows : repeat_enable, filter_linear;
+uniform vec3 sun_true = vec3(0.0, 1.0, 0.0);   // the real sun, also below the horizon
+uniform vec3 sun_color = vec3(1.0);            // light reaching the clouds (the sun's, at night the moon's)
+uniform vec3 sky_light = vec3(0.3, 0.4, 0.6);  // and from the sky around them
+uniform float exposure = 0.4;
+uniform float night = 0.0;
+uniform vec3 moon_direction = vec3(0.0, -1.0, 0.0);
+uniform float moon_phase = 0.5;                // 0 new, 0.5 full
+uniform mat3 star_turn = mat3(1.0);
+uniform float overcast = 0.0;                  // 0 .. 1: the grey sheet of rain weather
+uniform vec3 water_light;                      // open water, for the gap between sea bed and horizon when diving
+uniform float under = 0.0;                     // 1 while diving
+uniform float jitter_time = 0.0;               // moves only when a temporal filter averages it: otherwise it is grain that crawls
+
+const float EARTH = 6360000.0, AIR = 6420000.0;
+const vec3 RAYLEIGH = vec3(5.8e-6, 13.5e-6, 33.1e-6);
+const vec3 OZONE = vec3(0.65e-6, 1.88e-6, 0.085e-6);
+const float MIE = 6.0e-6;
+
+float shell(vec3 p, vec3 d) {
+	float b = dot(p, d), h = b * b - dot(p, p) + AIR * AIR;
+	return h < 0.0 ? 0.0 : sqrt(h) - b;
+}
+
+vec3 loss(float h) {
+	return RAYLEIGH * exp(-h / 8000.0) + OZONE * max(0.0, 1.0 - abs(h - 25000.0) / 15000.0) + MIE * 1.1 * exp(-h / 1200.0);
+}
+
+vec3 toward_sun(vec3 p, vec3 sun) {
+	float ds = shell(p, sun) / 5.0;
+	vec3 depth = vec3(0.0);
+	for (int i = 0; i < 5; i++) depth += loss(max(length(p + sun * ds * (float(i) + 0.5)) - EARTH, 0.0)) * ds;
+	return depth;
+}
+
+float phase_mie(float mu, float g) { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * mu, 1.5)); }
+
+vec3 atmosphere(vec3 dir) {
+	vec3 sun = normalize(sun_true + vec3(0.0, 0.0, 1e-4)), eye = vec3(0.0, EARTH + 300.0, 0.0);
+	dir = normalize(vec3(dir.x, max(dir.y, 0.003), dir.z));
+	float far = shell(eye, dir), walked = 0.0, mu = dot(dir, sun);
+	float gas_phase = 3.0 / (16.0 * PI) * (1.0 + mu * mu), dust_phase = phase_mie(mu, 0.78);
+	vec3 depth = vec3(0.0), light = vec3(0.0);
+	for (int i = 0; i < 14; i++) {
+		// Shorter steps near the ground, where the air is.
+		float a = (float(i) + 0.5) / 14.0, b = (float(i) + 1.0) / 14.0, ds = far * b * b - walked;
+		walked += ds;
+		vec3 p = eye + dir * far * a * a;
+		float h = max(length(p) - EARTH, 0.0);
+		vec3 gas = RAYLEIGH * exp(-h / 8000.0) * ds, here = loss(h) * ds;
+		float dust = MIE * exp(-h / 1200.0) * ds;
+		float lit = smoothstep(-0.12, 0.02, dot(normalize(p), sun) + sqrt(2.0 * h / EARTH)); // the Earth's own shadow
+		light += exp(-(depth + here * 0.5) - toward_sun(p, sun)) * lit * (gas * gas_phase + dust * dust_phase);
+		// This stands in for light that bounced more than once.
+		light += exp(-depth) * lit * (gas + dust) * 0.022 * clamp(sun.y * 3.0 + 0.35, 0.0, 1.0) * vec3(0.75, 0.9, 1.0);
+		depth += here;
+	}
+	return light * 22.0 * exposure + vec3(0.0072, 0.0132, 0.03) * night;
+}
+
+// p: scene position.
+float cloud_density(vec3 p, float lod, bool fine) {
+	float h = (p.y - cloud_base) / CLOUD_THICK;
+	if (h <= 0.0 || h >= 1.0) return 0.0;
+	// Flat bottoms, and only the thick middle of a cloud towers up.
+	float body = cloud_coverage(p.xz, lod) * smoothstep(0.0, 0.1, h) - h * h * 1.1;
+	if (body <= 0.0) return 0.0;
+	// (an eleventh of the map, so the drift wraps without a jump)
+	vec3 q = vec3(p.x + cloud_offset.x, p.y - cloud_base, p.z + cloud_offset.y) * (11.0 / CLOUD_TILE);
+	float lumps = textureLod(billows, q, 0.0).r * 0.6 + textureLod(billows, q * 4.0 + 0.3, 0.0).r * 0.28;
+	lumps += fine ? textureLod(billows, q * 11.0, 0.0).r * 0.12 : 0.05;
+	return clamp((body - (1.0 - lumps) * mix(0.75, 0.45, h)) * 2.0, 0.0, 1.0);
+}
+
+vec4 clouds(vec3 eye, vec3 dir, vec3 behind, float jitter, int steps) {
+	float rise = cloud_base - eye.y;
+	if (cloud_cover < 0.02 || abs(dir.y) < 1e-4 || (dir.y < 0.012 && rise > 0.0)) return vec4(0.0);
+	float a = rise / dir.y, b = (rise + CLOUD_THICK) / dir.y;
+	float near = max(min(a, b), 0.0), far = min(max(a, b), near + 9000.0);
+	if (near > 60000.0 || far <= near) return vec4(0.0);
+	float ds = (far - near) / float(steps), mu = dot(dir, sun_direction);
+	float phase = mix(phase_mie(mu, 0.75), phase_mie(mu, -0.15), 0.55) * 4.0 + 0.16;
+	float through = 1.0;
+	vec3 light = vec3(0.0);
+	for (int i = 0; i < steps; i++) {
+		vec3 p = eye + dir * (near + ds * (float(i) + jitter));
+		float d = cloud_density(p, 0.0, true);
+		if (d <= 0.0) continue;
+		float shade = 0.0, reach = 60.0;
+		vec3 q = p;
+		for (int k = 0; k < 5; k++) { q += sun_direction * reach; shade += cloud_density(q, 1.0, false) * reach; reach *= 1.75; }
+		shade *= 0.011;
+		// Three octaves of ever softer light imitate scattering deep inside.
+		float glow = exp(-shade) + 0.45 * exp(-shade * 0.3) + 0.22 * exp(-shade * 0.09);
+		float h = (p.y - cloud_base) / CLOUD_THICK;
+		vec3 color = sun_color * glow * phase * (1.0 - 0.6 * exp(-d * 9.0)) + sky_light * (0.45 + 0.75 * h);
+		float absorbed = 1.0 - exp(-d * ds * 0.016);
+		light += through * absorbed * color;
+		through *= 1.0 - absorbed;
+		if (through < 0.01) break;
+	}
+	float alpha = 1.0 - through;
+	// Far clouds sink into the air in front of them, and end at 60 km.
+	light = mix(light, behind * alpha, 1.0 - exp(-near / 21000.0));
+	return vec4(light, alpha) * (1.0 - smoothstep(30000.0, 60000.0, near));
+}
+
+float hash13(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+
+vec3 stars(vec3 dir) {
+	vec3 p = (star_turn * dir) * 160.0, cell = floor(p);
+	float h = hash13(cell + 200.0);
+	if (h < 0.992) return vec3(0.0);
+	vec3 at = cell + 0.3 + 0.4 * vec3(hash13(cell + 7.0), hash13(cell + 57.0), hash13(cell + 97.0));
+	float size = (h - 0.992) * 125.0;
+	return mix(vec3(1.0, 0.85, 0.7), vec3(0.75, 0.87, 1.0), hash13(cell + 31.0)) * smoothstep(0.35, 0.0, distance(p, at)) * size * size * 2.2;
+}
+
+// The moon's face, lit from where the sun is; w: how much it covers.
+vec4 moon(vec3 dir) {
+	float mu = dot(dir, moon_direction);
+	const float RADIUS = 0.0105; // (twice the real one: the real one looks like a pinhead at this field of view)
+	if (mu < cos(RADIUS * 1.4)) return vec4(0.0);
+	vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), moon_direction)), up = cross(moon_direction, right);
+	vec2 at = vec2(dot(dir, right), dot(dir, up)) / RADIUS;
+	float r = length(at);
+	float turn = moon_phase * TAU;
+	vec3 n = vec3(at, sqrt(max(1.0 - r * r, 0.0)));
+	float lit = smoothstep(-0.05, 0.15, dot(n, vec3(-sin(turn), 0.0, -cos(turn))));
+	float seas = mix(0.55, 1.0, smoothstep(0.4, 0.56, textureLod(cloud_map, at * 0.11 + 0.37, 1.0).g));
+	float edge = smoothstep(1.0, 0.94, r);
+	return vec4(vec3(1.0, 0.97, 0.9) * lit * seas * 2.2, 1.0) * edge;
+}
 
 void sky() {
-	vec3 dir = EYEDIR;
-	float up = dir.y;
-	vec3 sun_dir = LIGHT0_DIRECTION;
-	vec3 sun_col = LIGHT0_COLOR * LIGHT0_ENERGY;
-	float day = clamp(sun_dir.y * 4.0 + 0.35, 0.08, 1.0);
-	float mu = dot(dir, sun_dir);
-	float coverage = cloud_state.z, storm = cloud_state.w;
-
-	// D305: the sky's cloud volume at half resolution (as before) or, by the setting, at quarter resolution — the two
-	// low-resolution passes swap their jobs (the other one carries the fog's measured transmittance).
-	bool volume_pass = cloud_sky_quarter == 1 ? AT_QUARTER_RES_PASS : AT_HALF_RES_PASS;
-	bool fog_pass = cloud_sky_quarter == 1 ? AT_HALF_RES_PASS : AT_QUARTER_RES_PASS;
-	if (volume_pass) {
-		// Only the volumetric deck is drawn here (premultiplied colour + opacity), composited in the full pass.
-		COLOR = vec3(0.0); ALPHA = 0.0;
-		if (quality == 2) { vec4 v = volumetric(dir, sun_dir, sun_col, day, mu, coverage, storm); COLOR = v.rgb; ALPHA = v.a; }
-		// v2: the same volume from any height; nearer than the scene it is drawn by CloudsNear.gdshader.
-		if (quality == 3 && clouds_one_pass_k() < 0.999) { vec4 v = volumetric_v2(dir, 1e9, cloud_jitter(FRAGCOORD.xy, cloud_more.z), 150, sun_dir, sun_col, day, mu, coverage, storm); COLOR = v.rgb; ALPHA = v.a; }
-		if (cloud_look == 1 && !AT_CUBEMAP_PASS) COLOR *= FOG_UNDO_K;
-	} else if (fog_pass) {
-		// The fog's own transmittance A, measured (cloud look reference; see FOG_UNDO_K).
-		COLOR = vec3(cloud_look == 1 && !AT_CUBEMAP_PASS ? FOG_UNDO_K : 0.0); ALPHA = 1.0;
+	vec3 air = atmosphere(EYEDIR);
+	if (AT_HALF_RES_PASS) {
+		float noise = fract(52.9829189 * fract(dot(FRAGCOORD.xy + jitter_time, vec2(0.06711056, 0.00583715))));
+		vec4 c = AT_CUBEMAP_PASS ? vec4(0.0) : clouds(POSITION, EYEDIR, air, noise, 64);
+		COLOR = c.rgb;
+		ALPHA = c.a;
 	} else {
-		vec3 col = sky_colour(dir, sun_dir, sun_col, day, mu);
-		float night = 1.0 - smoothstep(-0.16, 0.04, sun_dir.y);
-		if (!AT_CUBEMAP_PASS) {
-			col += night_sky_colour(dir, sun_dir, night);
-			col += (aurora_light(dir, cloud_more.z) + meteor(dir, cloud_more.z) * sky_extra.z) * night;
-		}
-		vec3 disc = sun_col * smoothstep(0.99955, 0.9998, mu) * 6.0 * sun_glare;
-		if (sun_style == 1) {
-			// Softer at noon (less blinding), larger and orange-red as it sinks toward the horizon.
-			float lowsun = 1.0 - smoothstep(0.0, 0.4, sun_dir.y);
-			float r0 = mix(0.99962, 0.99915, lowsun);
-			vec3 tint = mix(vec3(1.0, 0.98, 0.92), vec3(1.0, 0.45, 0.18), lowsun * lowsun);
-			disc = sun_col * tint * smoothstep(r0, r0 + 0.0002, mu) * mix(3.2, 0.95, lowsun) * sun_glare;
-		}
-		disc *= smoothstep(-0.004, 0.004, up); // a sun under the horizon shows no disc
-		// How much of the sky behind the clouds below the cirrus still shows here: the halo and sun dogs form in the
-		// cirrus, so any cloud in front hides them (Tom, storm dump 204727: a sun dog through the storm deck).
-		float clear = 1.0;
-		bool layered = quality >= 1 && !AT_CUBEMAP_PASS;
-		float cirrus_here = 0.0;
-		if (up > 0.0) {
-			// High cirrus (7 km): thin, bright, slow, on its own heading.
-			if (layered) {
-				float t = 7000.0 / max(up, 0.015);
-				float d = cirrus_density(cloud_layers.xy + dir.xz * t, coverage, cloud_front.w) * smoothstep(0.02, 0.15, up) * (1.0 - storm);
-				cirrus_here = d;
-				vec3 c = vec3(1.0, 0.99, 0.97) * (0.3 + 0.8 * day) * mix(vec3(1.0), LIGHT0_COLOR, 0.6) + sun_col * pow(max(mu, 0.0), 8.0) * 0.5
-					+ underlight(dir) * 1.1; // high cirrus stays lit longest after sunset
-				c *= mix(1.0, 0.06 + 0.1 * sky_extra.w, sky_night_k()); // (D187: dark at night, faintly moonlit)
-				col = mix(col, c, d);
-			}
-			// Middle grey sheet (altostratus, ~5 km; D187, layered draft): a front's leading cloud, spreading over the sky
-			// as it comes; the sun shows through it as through frosted glass (no disc, a soft bright patch).
-			if (layered && layers_mode == 1 && cloud_front.w > 0.01) {
-				float t = 5000.0 / max(up, 0.015);
-				vec2 xz = cloud_layers.zw * 0.6 + dir.xz * t;
-				float near_front = cloud_front.w * smoothstep(70000.0, 15000.0, cloud_front.z);
-				// thicker toward the front's side of the sky, patchy over tens of km
-				float side = 0.6 + 0.4 * dot(normalize(dir.xz + vec2(1e-4)), cloud_front.xy);
-				// (D189: toward the horizon one pixel spans kilometres of the sheet and the texture aliased into horizontal
-				// stripes: an explicit mip level from the footprint, and the fine octave fades out there)
-				float fp = log2(max(t * 0.0015 / max(up, 0.02) / (36000.0 / float(textureSize(cloud_tex, 0).x)), 1.0));
-				float fine = 1.0 - smoothstep(0.06, 0.2, 0.25 - up);
-				float n = textureLod(cloud_tex, xz / 36000.0 + vec2(0.17, 0.59), fp).r * 0.7
-					+ mix(0.5, textureLod(cloud_tex, xz / 9000.0, fp + 2.0).g, fine) * 0.3;
-				float d = clamp(near_front * side * 1.4 - (0.6 - n) * 0.9, 0.0, 0.92) * smoothstep(0.01, 0.12, up);
-				if (d > 0.0) {
-					// (a flat grey-blue, darker toward the thick parts; the horizon colour made a pale glare)
-					vec3 grey = vec3(0.56, 0.58, 0.63) * mix(1.05, 0.8, d) * mix(vec3(1.0), sky_mood.rgb, 0.3) * (0.25 + 0.75 * day);
-					grey *= mix(1.0, 0.06 + 0.06 * sky_extra.w, sky_night_k());
-					grey += sun_col * (pow(max(mu, 0.0), 60.0) * 0.35 + pow(max(mu, 0.0), 6.0) * 0.04) * (1.0 - d * 0.6) * (1.0 - sky_night_k());
-					col = mix(col, grey, d);
-					disc *= 1.0 - d;
-					clear *= 1.0 - d;
-				}
-			}
-			// Mackerel sky before a front (4.5 km): rows of small cloudlets, lit like the main deck.
-			if (layered && cloud_more.x > 0.001) {
-				float t = 4500.0 / max(up, 0.015);
-				vec2 xz = cloud_state.xy * 0.75 + dir.xz * t;
-				float d = ct_mackerel_f(xz, t, up, cloud_shape == 1 ? 3.0 : 1.0) * smoothstep(0.06, 0.3, up) * (1.0 - storm);
-				d *= mix(1.0, 0.55, sky_night_k()); // (D187: softer at night, no hard cut-outs)
-				if (d > 0.0) {
-					vec4 c = layer(dir, xz, 4500.0, d, sun_dir, sun_col, day, mu, d * 0.5, 1.04);
-					col = mix(col, c.rgb, d);
-					disc *= 1.0 - d;
-					clear *= 1.0 - d;
-				}
+		vec3 color = air;
+		vec4 c;
+		if (AT_CUBEMAP_PASS) c = clouds(vec3(POSITION.x, cloud_base - 1300.0, POSITION.z), EYEDIR, air, 0.5, 14);
+		else {
+			c = HALF_RES_COLOR;
+			if (EYEDIR.y > -0.01) {
+				float mu = dot(EYEDIR, sun_true), day = 1.0 - night;
+				float over = smoothstep(-0.004, 0.004, EYEDIR.y);
+				color += sun_color * day * over * (smoothstep(cos(0.0066), cos(0.0052), mu) * 120.0 + pow(max(mu, 0.0), 900.0) * 0.8);
+				vec4 m = moon(EYEDIR) * over;
+				color += stars(EYEDIR) * night * smoothstep(0.0, 0.2, EYEDIR.y) * (1.0 - m.a);
+				color += m.rgb * mix(0.25, 1.0, night);
 			}
 		}
-		// Far clouds on and over the horizon: afternoon towers, distant thunderstorms, a lens over the mountains.
-		// Drawn after the flat layers: low in the sky they stand in front of the flat deck (whose clouds there are
-		// thin slivers, which would slice the towers into bands); higher up the deck covers them.
-		vec4 far = vec4(0.0);
-		float deck_d = 0.0;
-		if (!AT_CUBEMAP_PASS && up > -0.02) {
-			vec3 ambient = (horizon_color * 0.55 + zenith_color * 0.45) * sky_mood.rgb * (0.12 + 0.88 * day) * (1.0 - storm * 0.45);
-			ambient = mix(ambient, vec3(0.05, 0.06, 0.08) * (0.4 + 0.6 * sky_extra.w), night);
-			far = ct_far(dir, sun_dir, sun_col * (1.0 - night), ambient, col, underlight(dir), false, quality < 2);
+		color = color * (1.0 - c.a) + c.rgb;
+		// Rain weather: a grey sheet under everything, a little lighter towards the horizon and never quite even.
+		if (overcast > 0.001) {
+			vec2 at = (EYEDIR.xz * 900.0 / max(EYEDIR.y, 0.05) + cloud_offset);
+			float folds = AT_CUBEMAP_PASS ? 0.5 : textureLod(cloud_map, at / 7000.0, 0.0).g * 0.6 + textureLod(cloud_map, at / 2000.0, 0.0).g * 0.4;
+			vec3 grey = vec3(dot(sky_light, vec3(0.3, 0.5, 0.2))) * vec3(0.93, 0.98, 1.06) * mix(0.75, 0.5, smoothstep(0.0, 0.5, EYEDIR.y));
+			grey *= mix(1.0, 0.6 + 0.8 * folds, smoothstep(0.02, 0.2, EYEDIR.y));
+			color = mix(color, grey, overcast);
 		}
-		// An approaching front: behind the main deck and the volume (clouds nearer than it stay in front).
-		if (!AT_CUBEMAP_PASS) {
-			vec3 ambient = (horizon_color * 0.55 + zenith_color * 0.45) * sky_mood.rgb * (0.12 + 0.88 * day) * 0.62;
-			vec4 fw = front_wall(dir, ambient, sun_dir, sun_col * (1.0 - night), col);
-			col = col * (1.0 - fw.a) + fw.rgb;
-			disc *= 1.0 - fw.a;
-			clear *= 1.0 - fw.a;
-		}
-		if (up > 0.0 || (quality == 3 && !AT_CUBEMAP_PASS)) {
-			// Main deck: volumetric (quarter-res pass) or the flat textured layer.
-			if (quality >= 2 && !AT_CUBEMAP_PASS) {
-				// Far storms and the lens stand behind the volume (it grows its own towers).
-				col = col * (1.0 - far.a) + far.rgb;
-				disc *= 1.0 - far.a;
-				clear *= 1.0 - far.a;
-				far = vec4(0.0);
-				vec4 v = cloud_sky_quarter == 1 ? QUARTER_RES_COLOR : HALF_RES_COLOR;
-				vec3 fog_k = cloud_sky_quarter == 1 ? HALF_RES_COLOR.rgb : QUARTER_RES_COLOR.rgb;
-				if (cloud_look == 1) v.rgb /= max(fog_k, vec3(1.0)); // fogged once, not twice (FOG_UNDO_K)
-				if (cloud_look == 1 && up < 0.0) v = vec4(0.0); // (below the horizon CloudsNear draws them, over the far sea too)
-				if (split_test >= 1 && quality == 3 && (split_test == 4 || SCREEN_UV.x < 0.5)) v = vec4(0.0); // (4: CloudsNear draws all clouds)
-				v *= 1.0 - clouds_one_pass_k(); // (D176/D179: in the layer CloudsNear draws them, faded in over height)
-				col = col * (1.0 - v.a) + v.rgb;
-				disc *= 1.0 - v.a;
-				clear *= 1.0 - v.a;
-			} else {
-				float t = cloud_height / max(up, 0.015);
-				vec2 xz = cloud_state.xy + dir.xz * t;
-				float d = cloud_density(xz, coverage);
-				// Banks over the mountains and the deck of an approaching front (round 19).
-				d = max(d, land_and_front(dir.xz * t).x * smoothstep(0.35, 0.75, texture(cloud_tex, xz / cloud_period * 2.0).r + 0.25));
-				if (t > front_distance(dir)) d *= 1.0 - cloud_front.w; // hidden behind the front
-				if (d > 0.0) {
-					float toward = cloud_density(xz + normalize(sun_dir.xz + vec2(1e-4)) * 260.0, coverage);
-					vec4 c = layer(dir, xz, cloud_height, d, sun_dir, sun_col, day, mu, toward, 1.0);
-					// Cumulus afternoons: thick clouds show flat, darker bases from below.
-					c.rgb *= 1.0 - cloud_types.x * 0.32 * smoothstep(0.55, 1.0, d) * smoothstep(0.1, 0.5, up);
-					d *= smoothstep(0.015, 0.12, up);
-					deck_d = d;
-					col = mix(col, c.rgb, d);
-					disc *= 1.0 - d;
-					clear *= 1.0 - d;
-				}
-			}
-			// Low ragged clouds (900 m): greyer, faster, in front of the main deck (layered mode; the volume has its own depth).
-			if (layered && quality == 1) {
-				float t = 900.0 / max(up, 0.015);
-				vec2 xz = cloud_layers.zw + dir.xz * t;
-				float d = low_density(xz, coverage, storm) * smoothstep(0.02, 0.1, up);
-				if (d > 0.0) {
-					float toward = low_density(xz + normalize(sun_dir.xz + vec2(1e-4)) * 150.0, coverage, storm);
-					vec4 c = layer(dir, xz, 900.0, d, sun_dir, sun_col, day, mu, toward, 0.86);
-					col = mix(col, c.rgb, d);
-					disc *= 1.0 - d;
-					clear *= 1.0 - d;
-				}
-			}
-		}
-		if (far.a > 0.0) {
-			float k = 1.0 - deck_d * smoothstep(0.08, 0.25, up);
-			col = col * (1.0 - far.a * k) + far.rgb * k;
-			disc *= 1.0 - far.a * k;
-			clear *= 1.0 - far.a * k;
-		}
-		if (!AT_CUBEMAP_PASS) {
-			// Halo and sun dogs where thin cirrus crosses 22° from the sun (the sun must be up and not hidden).
-			col += halo(dir, sun_dir, sun_col, cirrus_here * 2.2 * smoothstep(-0.02, 0.05, sun_dir.y) * (1.0 - storm) * clear);
-			// Rainbows: rain has wetted the world, the sun is breaking through, low enough (< 42°).
-			float bow = smoothstep(0.15, 0.5, rain_wetness.x) * (1.0 - smoothstep(0.35, 0.8, storm)) * smoothstep(0.0, 0.05, sun_dir.y)
-				* smoothstep(0.67, 0.55, sun_dir.y) * smoothstep(0.0, 0.03, up);
-			if (bow > 0.0) {
-				vec4 rb = rainbow(dir, sun_dir, bow * 0.28 * (0.4 + 0.6 * day));
-				col = col * (1.0 - rb.a) + rb.rgb;
-			}
-		}
-		// Biome haze: a veil of the horizon colour (mist, dust, ash).
-		col = mix(col, horizon_color * mix(vec3(1.0), sky_mood.rgb, 0.8) * day, sky_mood.a * 0.7 * (1.0 - smoothstep(0.0, 0.6, up)));
-		// Storm: a low grey overcast.
-		vec3 overcast = mix(vec3(0.42, 0.45, 0.48), vec3(0.3, 0.32, 0.35), smoothstep(0.0, 0.5, up)) * (0.35 + 0.65 * day);
-		// Steady rain: the low grey deck has slow darker swells and paler thin parts (not a flat paint).
-		if (storm > 0.01 && up > 0.0 && !AT_CUBEMAP_PASS) {
-			vec2 xz = cloud_layers.zw + dir.xz * (700.0 / max(up, 0.03));
-			float deck = texture(cloud_tex, xz / (cloud_period * 0.7)).r * 0.65 + texture(cloud_tex, xz / (cloud_period * 0.22) + 0.4).g * 0.35;
-			overcast *= mix(1.0, 0.8 + 0.4 * deck, smoothstep(0.02, 0.2, up));
-		}
-		// Simulated weather: the low grey deck only where it rains — overhead when it rains here, on the horizon
-		// toward rain far away — darker under thunderstorms.
-		float storm_here = storm;
-		if (weather_frame.w > 0.5) {
-			vec3 w = wmap(dir.xz * min(700.0 / max(up, 0.02), 60000.0));
-			storm_here = max(w.g, w.b * 0.9) * smoothstep(-0.05, 0.02, up) + storm * smoothstep(0.02, -0.05, up);
-			storm_here = max(storm_here, storm * smoothstep(0.05, 0.4, up)); // the storm here (also forced rain, H) overhead
-			overcast *= 1.0 - 0.35 * w.b;
-			// Round 29: a storm deck with structure and racing scud instead of the flat grey (classic model unchanged).
-			if (!AT_CUBEMAP_PASS) overcast = storm_deck(dir, day, max(storm, storm_here), w.b, sun_dir);
-		}
-		// (D186, Tom: "when it's raining during the nighttime, it lights up the whole thing"): the deck's colours had a
-		// daylight floor, a lit grey ~10× brighter than the night sky, which also lit the land as sky light. At night a
-		// rain deck is darker than the clear night sky, lit only faintly from the moon behind it.
-		overcast *= mix(1.0, 0.05 + 0.05 * sky_extra.w, smoothstep(2.0, -10.0, sun_true.w));
-		col = mix(col, overcast, storm_here * (weather_frame.w > 0.5 ? 0.95 : 0.85));
-		disc *= 1.0 - storm;
-		// Lightning (round 27): the clouds light up toward the strike — a broad glow for a near one (the whole deck
-		// overhead flashes), a narrow low glow on the horizon for a far one; clear sky barely.
-		if (lightning.z > 0.001) {
-			float near_k = 1.0 - smoothstep(1.0, 12.0, lightning.w);
-			float toward = max(0.0, dot(normalize(dir.xz + vec2(1e-5)), lightning.xy));
-			float lobe = mix(pow(toward, mix(6.0, 60.0, smoothstep(2.0, 30.0, lightning.w))) * (1.0 - smoothstep(0.02, 0.35, up)), 1.0, near_k * 0.45);
-			float cloudy = clamp(max(storm, deck_d) + 0.25, 0.0, 1.0);
-			// (daylight drowns most of it: a white-out over a sunlit sky in the first render)
-			col += vec3(0.72, 0.78, 1.0) * lightning.z * lobe * cloudy * (0.3 + 0.55 * near_k) * mix(1.0, 0.12, day);
-		}
-		COLOR = col + disc;
-		// Probe (--cloud-split-test=2): the sun as the sky sees it in a strip at the top (right half; CloudsNear the left).
-		if (split_test == 2 && SCREEN_UV.y < 0.12) COLOR = SCREEN_UV.y < 0.06 ? sun_col * 0.2 : sun_dir * 0.5 + 0.5;
-		// Probe (--cloud-split-test=3): the clouds' opacity as grey (right half: this pass; left: CloudsNear).
-		if (split_test == 3 && SCREEN_UV.x >= 0.5 && quality == 3) COLOR = vec3(cloud_sky_quarter == 1 ? QUARTER_RES_COLOR.a : HALF_RES_COLOR.a);
+		COLOR = color;
+		if (under > 0.5) COLOR = mix(water_light, COLOR, smoothstep(0.0, 0.01, EYEDIR.y));
 	}
 }

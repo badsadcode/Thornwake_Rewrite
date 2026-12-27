@@ -13,61 +13,34 @@ public static class RockMeshes
     private static ArrayMesh[]? _meshes;
     private static ShaderMaterial? _material, _big;
 
-    private static ShaderMaterial CreateMaterial()
+    /// <summary>Stone repeating every 1,024 m / <paramref name="tiles"/> (a whole number: nothing jumps when the scene's origin moves).</summary>
+    private static ShaderMaterial CreateMaterial(float tiles)
     {
         var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://Game/Rewrite/Rock.gdshader") };
-        m.SetShaderParameter("rock_tex", RockTextureArray.Get());
+        m.SetShaderParameter("st_rock", RockTextureArray.SaltColor);
+        m.SetShaderParameter("st_bump", RockTextureArray.SaltBump);
+        m.SetShaderParameter("st_tiles", tiles);
         return m;
-    }
-
-    /// <summary>The stone's textures by the setting *Ground textures* (Salt &amp; Timber: that game's stone).</summary>
-    public static void ApplyTextures()
-    {
-        bool salt = GameSettings.GroundTextures.Index == 2;
-        foreach (var (material, tile) in new[] { (_material, 3.5f), (_big, 6f) })
-        {
-            if (material == null) continue;
-            if (salt) { material.SetShaderParameter("st_rock", RockTextureArray.SaltColor); material.SetShaderParameter("st_bump", RockTextureArray.SaltBump); }
-            material.SetShaderParameter("st_tile", salt ? tile : 0f);
-        }
     }
 
     /// <summary>Free the cached meshes (scene exit): static Godot resources outliving the engine crash on shutdown.</summary>
     public static void Release()
     {
         if (_meshes != null) foreach (var mesh in System.Linq.Enumerable.Distinct(_meshes)) mesh.Dispose();
-        _meshes = null; _builders = null; _material = null; _big = null;
+        _meshes = null; _material = null; _big = null;
     }
 
-    /// <summary>The rocks' material for rocks tens of metres tall (sea stacks and arches, D268; cliff rocks, D272): the texture
-    /// every 19 m and, turned, every 5.9 m (repeating every 4 m it drew rows of little triangles over them, like knitting);
-    /// Tom's cliff rock on their sides every 14 m (D273).</summary>
+    /// <summary>For rocks tens of metres tall (sea stacks and arches, cliff rocks): larger stone, lichen and streaks (D273).</summary>
     public static ShaderMaterial BigMaterial
     {
         get
         {
             if (_big != null) return _big;
-            _big = CreateMaterial();
-            _big.SetShaderParameter("tile", 19f);
-            _big.SetShaderParameter("second_tile", 5.9f);
-            // Tom's cliff rocks on their sides (D273), made seamless (a half-shifted copy blended over their edges): per rock
-            // look of the biome (layered, granite, basalt, sandstone, mossy, icy) a first and a second.
-            _big.SetShaderParameter("cliff_tex", CliffTextures());
-            _big.SetShaderParameter("cliff_tile", 14f);
-            // (sandstone country's first is the pale granite, the sandstone second: all sandstone drew hot orange-red cliffs
-            // over the whole savanna)
-            _big.SetShaderParameter("cliff_first", new[] { 0, 3, 2, 3, 4, 1 });
-            _big.SetShaderParameter("cliff_second", new[] { 1, 1, 4, 5, 0, 2 });
-            _big.SetShaderParameter("cliff_means", new[] { .275f, .427f, .395f, .514f, .269f, .468f });
-            _big.SetShaderParameter("cliff_contrast", new[] { .55f, .85f, .85f, .85f, .7f, .85f });
+            _big = CreateMaterial(171); // ~6 m
             _big.SetShaderParameter("big_look", 1f);
-            ApplyTextures();
             return _big;
         }
     }
-
-    /// <summary>Each mesh and how to build it, so the Rock shading setting can rebuild them in place (the tiles' instances keep them).</summary>
-    private static List<(ArrayMesh Mesh, Func<(Vector3[], Vector3[], Color[])> Make, Material Material)>? _builders;
 
     public static ArrayMesh Get(int kind)
     {
@@ -77,16 +50,13 @@ public static class RockMeshes
         // quarter of the triangles) for the middle distance; from CliffLip the near ones again, for the rocks across a lip.
         if (_meshes == null)
         {
-            _builders = new();
             ArrayMesh Add(Func<(Vector3[], Vector3[], Color[])> make, Material material)
             {
                 var mesh = new ArrayMesh();
                 Fill(mesh, make(), material);
-                _builders.Add((mesh, make, material));
                 return mesh;
             }
-            _material ??= CreateMaterial();
-            ApplyTextures();
+            _material ??= CreateMaterial(293); // ~3.5 m
             var list = new List<ArrayMesh>();
             for (int k = 0; k < 5; k++) { int kk = k; list.Add(Add(() => Icosphere(Kinds[kk]), _material)); }
             var near = new List<ArrayMesh>();
@@ -170,13 +140,6 @@ public static class RockMeshes
     }
     private static RockKit.Piece[][]? _pieceCache;
 
-    /// <summary>Rebuild every rock mesh in place (the Rock shading setting changed): the tiles' instances keep the same meshes.</summary>
-    public static void Reshade()
-    {
-        if (_builders == null) return;
-        foreach (var (mesh, make, material) in _builders) { mesh.ClearSurfaces(); Fill(mesh, make(), material); }
-    }
-
     private static void Fill(ArrayMesh mesh, (Vector3[] Vertices, Vector3[] Normals, Color[] Colors) data, Material material)
     {
         var arrays = new Godot.Collections.Array();
@@ -200,18 +163,6 @@ public static class RockMeshes
     {
         kind = Math.Clamp(kind, 0, Kinds.Length - 1);
         lock (Hulls) return Hulls[kind] ??= Shape(Kinds[kind], out _, out _).ToArray();
-    }
-
-    /// <summary>Tom's six cliff textures (512², made seamless, D273), as one array: his cliff rock, alpine rock, blue-grey
-    /// slate, grey granite, mossy stone, warm sandstone.</summary>
-    private static Texture2DArray CliffTextures()
-    {
-        var images = new Godot.Collections.Array<Image>();
-        foreach (var name in new[] { "rock_tom", "alpine_rock", "blue_gray_slate", "granite_gray", "mossy_stone", "warm_sandstone" })
-            images.Add(GD.Load<Texture2D>($"res://Assets/Terrain/Cliff/cliff_{name}_tiled.png").GetImage());
-        var array = new Texture2DArray();
-        array.CreateFromImages(images);
-        return array;
     }
 
     private static (Vector3[], Vector3[], Color[]) Icosphere((int Subdivisions, uint Seed, float Roughness) kind)

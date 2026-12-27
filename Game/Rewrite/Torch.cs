@@ -48,39 +48,26 @@ public sealed partial class Torch : Node3D
         };
         AddChild(_flame);
 
-        // Smoke (SmokePlume: build 72's soft dots or Tom's smoke texture, setting Smoke).
+        // Smoke (SmokePlume).
         _smoke = new SmokePlume(SmokePlume.Kind.Torch, null);
         AddChild(_smoke);
 
         _light = new OmniLight3D
         {
             Name = "Light", Position = _lightHome, LightColor = new Color(1f, .62f, .3f), LightEnergy = 2.2f, OmniRange = 16,
-            OmniAttenuation = 1.3f, ShadowEnabled = true, LightSize = .06f, LightSpecular = .3f, LightCullMask = ~SmokeLayer,
+            OmniAttenuation = 1.3f, ShadowEnabled = true, LightSize = .06f, LightSpecular = .3f, LightCullMask = ~SmokeLayer, LightVolumetricFogEnergy = .12f,
         };
         AddChild(_light);
 
-        // Torch in mist, halo (fx.torch_look 1): the light above lights the ground but hardly the fog; this one lights
+        // Torch in mist, halo: the light above lights the ground but hardly the fog; this one lights
         // only the fog (no surfaces: cull mask 0), strongly and briefly — a glow round the flame fading within ~5 m, so the
         // mist is shaped by the flame instead of a whole 16 m bank glowing evenly.
         _halo = new OmniLight3D
         {
             Name = "Halo", Position = _lightHome, LightColor = new Color(1f, .6f, .28f), LightEnergy = 0, OmniRange = 5,
-            OmniAttenuation = 2.4f, ShadowEnabled = false, LightSpecular = 0, LightCullMask = 0, Visible = false,
+            OmniAttenuation = 2.4f, ShadowEnabled = false, LightSpecular = 0, LightCullMask = 0, LightVolumetricFogEnergy = 3.5f,
         };
         AddChild(_halo);
-    }
-
-    /// <summary>Fog energies and the smoke's shading for the chosen torch look.</summary>
-    private void ApplyLook(int look)
-    {
-        _look = look;
-        bool halo = look == 1;
-        _light.LightVolumetricFogEnergy = halo ? .12f : 1;
-        _halo.Visible = halo;
-        _halo.LightVolumetricFogEnergy = 3.5f;
-        // (unshaded, its dark grey was raised to white by the night's exposure; shaded it takes the moon and the sky —
-        // the torch's own lights skip it, see SmokeLayer)
-        _smoke.Shaded = halo;
     }
 
     /// <summary>The wind the flame and smoke follow (Atmosphere.Wind).</summary>
@@ -98,7 +85,6 @@ public sealed partial class Torch : Node3D
     public override void _Process(double delta)
     {
         if (!Visible) return;
-        if (GameSettings.TorchLook.Index != _look) ApplyLook(GameSettings.TorchLook.Index);
         _t += delta;
         float t = (float)_t;
         // Flicker: a slow breathing and quick licks of the flame; the light moves a few cm with them (trembling shadows).

@@ -24,27 +24,24 @@ public readonly record struct TreeInstance(int Species, Transform3D Transform, l
 /// logs are world objects, not decoration); grass and the draw distances come from the player's settings.
 /// </summary>
 public readonly record struct DetailConfig(double Grass, double ForestCover, double ForestDensity, double Rocks, double Props,
-    int TreeLevels, int FarTreeLevels, bool SimulatedWater = true, int GrassStyle = 1, int MeshDetail = 1, int CardLevels = -1, bool FallingWater = true, bool RiverWater = true)
+    int TreeLevels, int FarTreeLevels, bool SimulatedWater = true, int CardLevels = -1)
 {
 
     public static DetailConfig For(TerrainSampler sampler)
     {
         var style = sampler.Plan.Style;
         return new(GameSettings.GrassDensity.Value, style.ForestCover, style.ForestDensity, style.RockAmount, style.PropAmount,
-            TreeField.Enabled ? 1 : 2 + GameSettings.TreeDistance.Index, 4 + GameSettings.FarTreeDistance.Index, GameSettings.WaterSimulation.On, GameSettings.GrassStyle.Index,
-            1 << GameSettings.TerrainMesh.Index, CardLevel(), GameSettings.Waterfalls.Index == 1, GameSettings.RiverWater.Index == 1);
+            1, 4 + GameSettings.FarTreeDistance.Index, GameSettings.WaterSimulation.On, CardLevel());
     }
 
     /// <summary>
     /// With the tree field (round 30) the tiles carry trees only on level 0 (for collision; the field draws them), and
     /// tree cards from the first level whose ring reaches inside the impostor range (the cards fade in beyond it).
-    /// Without it (build 41): 3D trees on the nearest levels, then cards.
     /// </summary>
     private static int CardLevel()
     {
-        if (!TreeField.Enabled) return 2 + GameSettings.TreeDistance.Index;
-        double impostors = Math.Max(400.0 * (1 << GameSettings.TreeDistance.Index), 800.0 * (1 << GameSettings.TreeImpostors.Index));
-        int k = Math.Clamp((int)Math.Round(GameSettings.TerrainDetail.Value), 1, 4);
+        double impostors = Math.Max(400.0 * (1 << GameSettings.TreeDistance.Index), TreeField.Pictures);
+        const int k = TileBuilder.DetailRange;
         int level = 1;
         // A level's ring starts (k + 0.5) tiles from the player along the axes, √2 farther at its corners.
         while ((k + .5) * TileBuilder.BaseTile * (1 << (level + 1)) * Math.Sqrt(2) <= impostors) level++;
@@ -142,9 +139,7 @@ public sealed class TileData
     /// <summary>Triangle soup for a ConcavePolygonShape3D (level 0 only).</summary>
     public Vector3[]? CollisionFaces { get; init; }
     public List<TreeInstance> Trees { get; init; } = new();
-    public List<Transform3D> Grass { get; set; } = new();
-    public List<Transform3D> Reeds { get; set; } = new();
-    /// <summary>Plant sprites (grass style "plant populations"): land and water plants, tile-local.</summary>
+    /// <summary>Plants: land and water plants, tile-local.</summary>
     public List<FloraInstance> Flora { get; set; } = new();
     /// <summary>Per terrain vertex: biome water tint (packed rgb, strength), copied onto the water sheet.</summary>
     public Vector2[]? WaterTint { get; set; }
@@ -172,6 +167,8 @@ public sealed class TileData
 public static class TileBuilder
 {
     public const double BaseTile = 64;
+    /// <summary>Tiles either way that a level gives over to the next finer one.</summary>
+    public const int DetailRange = 2;
     public const int Cells = 32, Side = Cells + 1;
     /// <summary>Cells across a tile: the nearest level is twice as fine (1 m vertices: smoother shorelines, small creeks).</summary>
     /// <summary>
@@ -179,7 +176,7 @@ public static class TileBuilder
     /// mesh detail option, 64 or 128 (the first ring 2 m or 1 m: the step from 1 m to 4 m showed as a near loss of
     /// detail). Skirts hide the cracks between neighbours of any resolution.
     /// </summary>
-    public static int CellsFor(int level, int meshDetail = 1) => level == 0 ? 64 : Math.Min(128, Cells * meshDetail);
+    public static int CellsFor(int level) => level == 0 ? 64 : Math.Min(128, Cells * 2);
 
     private static (float R, float G, float B) Mix((float R, float G, float B) a, (float R, float G, float B) b, float sa, float sb, float scale) =>
         ((a.R * sa + b.R * sb) * scale, (a.G * sa + b.G * sb) * scale, (a.B * sa + b.B * sb) * scale);
@@ -188,9 +185,29 @@ public static class TileBuilder
     {
         target[k * 4] = c.R; target[k * 4 + 1] = c.G; target[k * 4 + 2] = c.B; target[k * 4 + 3] = (float)a;
     }
+
+    /// <summary>
+    /// The ground's height as drawn. The generator keeps dry land by the sea at least 17 cm above it, a ledge along the cells'
+    /// edges, and surf running up a beach drew its staircase in white. The drawn beach is evened out over a few metres there
+    /// (by centimetres; the land itself, and what one walks on, stays as it is).
+    /// </summary>
+    private static double ShoreHeight(TerrainSampler sampler, double x, double z, in TerrainSample t, double minWavelength)
+    {
+        double above = t.Height - sampler.Plan.Profile.SeaLevel;
+        if (above is < -.5 or > .5 || t.Water is not (WaterKind.None or WaterKind.Ocean) || t.Land > .01 || sampler.Edits.Delta(x, z) != 0) return t.Height;
+        double sum = 0;
+        for (int a = 0; a < 12; a++)
+        {
+            double r = a < 6 ? 2 : 4, angle = a * Math.PI / 3 + (a < 6 ? 0 : Math.PI / 6);
+            sum += sampler.Height(x + Math.Cos(angle) * r, z + Math.Sin(angle) * r, minWavelength) - sampler.Plan.Profile.SeaLevel;
+        }
+        double even = (sum + above) / 13, share = 1 - DetMath.Smooth((Math.Abs(above) - .25) / .25);
+        return t.Height + Math.Clamp(even - above, -.2, .2) * share;
+    }
+
     public static TileData Build(TerrainSampler sampler, TileKey key, DetailConfig config)
     {
-        int Cells = CellsFor(key.Level, config.MeshDetail), Side = Cells + 1;
+        int Cells = CellsFor(key.Level), Side = Cells + 1;
         var timer = System.Diagnostics.Stopwatch.StartNew();
         double size = key.Size, spacing = size / Cells, x0 = key.MinX, z0 = key.MinZ;
         double minWavelength = spacing * 2;
@@ -203,7 +220,7 @@ public static class TileBuilder
             {
                 double x = x0 + (i - 1) * spacing, z = z0 + (j - 1) * spacing;
                 var t = sampler.Sample(x, z, minWavelength);
-                heights[j * s2 + i] = t.Height;
+                heights[j * s2 + i] = spacing <= 2 ? ShoreHeight(sampler, x, z, t, minWavelength) : t.Height;
                 if (i >= 1 && j >= 1 && i <= Side && j <= Side) { samples[(j - 1) * Side + i - 1] = t; forest[(j - 1) * Side + i - 1] = Vegetation.ForestDensity(sampler, x, z, t, config.ForestCover); }
             }
 
@@ -350,25 +367,20 @@ public static class TileBuilder
             // Full trees on the nearest levels; beyond, tree cards, then the terrain shader's forest tint.
             Trees = key.Level < config.TreeLevels ? Vegetation.Trees(sampler, key, config) : new List<TreeInstance>(),
         };
-        BuildWater(data, samples, heights, s2, spacing, Side, config.SimulatedWater, sea, config.FallingWater ? FallSet.For(sampler.Plan) : null, x0, z0,
-            config.RiverWater ? sampler.Plan.Hydrology : null);
+        BuildWater(data, samples, heights, s2, spacing, Side, config.SimulatedWater, sea, FallSet.For(sampler.Plan), x0, z0,
+            sampler.Plan.Hydrology);
         if (key.Level <= LavaLevels) BuildLava(sampler, data, samples, heights, s2, spacing, Side, x0, z0);
         if (data.Water is { } builtWater) data.WaterShore = ShoreData(sampler, builtWater.Vertices, builtWater.Colors, heights, s2, samples, x0, z0, spacing, Side);
         var grid = new GroundCover.Grid(vertices, normals, forest, samples, spacing, x0, z0, Side, submerged, uv2, biome1, props, biome3, biome0, climate.Settings.Biomes);
         ulong coverSeed = Hashing.Mix((ulong)sampler.Plan.Manifest.Seed + 0xC0FFEEUL);
-        bool populations = config.GrassStyle >= 1;
-        if (key.Level == 0 && config.Grass > 0 && populations)
+        if (key.Level == 0 && config.Grass > 0)
         {
             data.Flora = GroundCover.LandFlora(key, grid, sea, coverSeed, config.Grass, sampler.Removals);
             data.Flora.AddRange(GroundCover.WaterFlora(key, grid, sea, coverSeed, biomes, Math.Min(1.5, config.Grass)));
         }
-        if (key.Level == 0 && config.Grass > 0 && !populations) data.Grass = GroundCover.Grass(key, grid, sea, coverSeed, config.Grass);
-        if (key.Level == 0 && config.Grass > 0 && !populations) data.Reeds = GroundCover.Reeds(key, grid, sea, coverSeed, config.Grass);
         if (key.Level == 0 && config.Props > 0) data.Drapes = GroundCover.CliffDressing(key, grid, sea, coverSeed);
         if (key.Level <= 2 && config.Rocks > 0) data.Rocks = GroundCover.Rocks(key, grid, sea, coverSeed, config.Rocks, sampler.Removals,
             key.Level == 0 && config.Props > 0 ? data.Drapes : null);
-        if (data.Water is { } riverWater && data.WaterShore is { } shore && data.Rocks is { Count: > 0 } rocks)
-            ObstacleWakes(riverWater.Vertices, riverWater.Colors, riverWater.Flow, shore, rocks);
         if (key.Level <= 1 && data.Rocks is { Count: > 0 } inRivers)
             foreach (var rock in inRivers)
             {
@@ -385,7 +397,7 @@ public static class TileBuilder
                 data.RiverRocks.Add(new Vector3((float)(x0 + o.X), (float)(z0 + o.Z), radius));
             }
         if (key.Level <= 1 && config.Props > 0) data.Props = GroundCover.Props(key, grid, sea, coverSeed, config.Props, sampler.Removals);
-        if (key.Level <= 1 && config.Grass > 0) data.WetPlants = GroundCover.WetPlants(key, grid, sea, coverSeed, biomes, Math.Min(1.5, config.Grass), floating: !populations || key.Level > 0);
+        if (key.Level <= 1 && config.Grass > 0) data.WetPlants = GroundCover.WetPlants(key, grid, sea, coverSeed, biomes, Math.Min(1.5, config.Grass), floating: key.Level > 0);
         if (key.Level >= (config.CardLevels >= 0 ? config.CardLevels : config.TreeLevels) && key.Level <= config.FarTreeLevels)
             data.FarTrees = GroundCover.FarTrees(key, grid, sea, coverSeed, config.ForestDensity);
         data.BuildMs = timer.Elapsed.TotalMilliseconds;
@@ -642,7 +654,7 @@ public static class TileBuilder
                 float gx = 0, gz = 0, exposure = 1, fetch = 0;
                 if (kind < .25f)
                 {
-                    fetch = 1e5f;
+                    fetch = (float)depth; // (the sea: its depth; negative where the sheet runs on under the beach)
                     (gx, gz, exposure) = WaterShore.CoastAt(sampler, x, z, depth, spacing);
                 }
                 else if (IsLakeCode(kind) && samples[k].WaterBody >= 0 && samples[k].WaterBody < plan.Hydrology.Lakes.Count)
@@ -664,59 +676,6 @@ public static class TileBuilder
         foreach (var w in r.Width) sum += w;
         return new System.Runtime.CompilerServices.StrongBox<float>(r.Width.Length > 0 ? (float)(sum / r.Width.Length) : 0);
     }).Value;
-
-    /// <summary>
-    /// Obstacle wakes (round 15, RIVERS_PLAN step 5): rocks and boulders standing in a river's current. For river
-    /// vertices around one (a little upstream, a long way downstream), the shore-data slots the sea uses are reused:
-    /// x = downstream of the rock along the local current, y = across it (both in rock radii), z = weight (0 = no
-    /// obstacle; rivers have no exposure). The shader draws the pressure bulge upstream, a V-wake and eddies behind.
-    /// </summary>
-    private static void ObstacleWakes(Vector3[] water, Color[] colors, Vector2[] flow, float[] shore, List<RockInstance> rocks)
-    {
-        // Per river vertex: the nearest rock's frame (downstream, across, both in rock radii) and a weight 0..1. The
-        // weight fades to 0 toward the wake's ends and where another rock is nearly as close: the shader blends these
-        // values across each triangle, and a triangle whose corners belong to different rocks (or none) used to draw
-        // frozen rings and arcs of nonsense (Tom, build 25: "circles on the rivers … they look weird").
-        var best = new float[water.Length];
-        var second = new float[water.Length];
-        var data = new Vector3[water.Length];
-        for (int k = 0; k < water.Length; k++)
-        {
-            best[k] = second[k] = float.MaxValue;
-            if (IsRiverCode(colors[k].G)) { shore[k * 4] = 0; shore[k * 4 + 1] = 0; shore[k * 4 + 2] = 0; }
-        }
-        foreach (var rock in rocks)
-        {
-            if (rock.Kind == GroundCover.Stone) continue;
-            var b = rock.Transform.Basis;
-            float radius = (b.X.Length() + b.Z.Length()) * .25f; // the meshes span ±0.5 per unit scale
-            if (radius < .3f) continue;
-            var at = rock.Transform.Origin;
-            float reach = 12 * radius + 4;
-            for (int k = 0; k < water.Length; k++)
-            {
-                if (!IsRiverCode(colors[k].G) || flow[k] == Vector2.Zero) continue;
-                float dx = water[k].X - at.X, dz = water[k].Z - at.Z;
-                if (Math.Abs(dx) > reach || Math.Abs(dz) > reach) continue;
-                // Only rocks that break the surface (a rock just under it shows no wake you could tell apart).
-                float top = at.Y + b.Y.Length() * .6f;
-                if (at.Y > water[k].Y || top < water[k].Y + .05f) continue;
-                var f = flow[k].Normalized();
-                float a = (dx * f.X + dz * f.Y) / radius, c = (-dx * f.Y + dz * f.X) / radius;
-                if (a < -3 || a > 11 || Math.Abs(c) > 2.5f + Math.Max(0, a) * .5f) continue;
-                float w = Smooth01((a + 3) / 1.2f) * Smooth01((11 - a) / 4) * Smooth01((2.5f + Math.Max(0, a) * .5f - Math.Abs(c)) / 1.2f);
-                float d = MathF.Sqrt(dx * dx + dz * dz);
-                if (d < best[k]) { second[k] = best[k]; best[k] = d; data[k] = new Vector3(a, c, w); }
-                else if (d < second[k]) second[k] = d;
-            }
-        }
-        for (int k = 0; k < water.Length; k++)
-        {
-            if (best[k] == float.MaxValue) continue;
-            float apart = second[k] == float.MaxValue ? 1 : Smooth01((second[k] - best[k]) / 3);
-            shore[k * 4] = data[k].X; shore[k * 4 + 1] = data[k].Y; shore[k * 4 + 2] = data[k].Z * apart;
-        }
-    }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<RiverReach, double[]> Grades = new();
 

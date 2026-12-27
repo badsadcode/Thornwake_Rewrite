@@ -25,23 +25,16 @@ renderer/rendering_method.mobile="mobile"
 textures/default_filters/use_nearest_mipmap_filter=false
 anti_aliasing/quality/msaa_3d=2
 environment/defaults/default_clear_color=Color(0.13,0.18,0.19,1)
-environment/volumetric_fog/volume_size=96
-environment/volumetric_fog/volume_depth=96
-environment/fog/use_legacy_blending=true
+textures/default_filters/anisotropic_filtering_level=3
+anti_aliasing/quality/use_debanding=true
+environment/volumetric_fog/volume_size=128
+environment/volumetric_fog/volume_depth=128
 
 [environment]
 defaults/default_clear_color=Color(0.13,0.18,0.19,1)
 
 [shader_globals]
 
-cloud_state={
-"type": "vec4",
-"value": Vector4(0, 0, 0.45, 0)
-}
-ocean_time={
-"type": "float",
-"value": 0.0
-}
 rain_wetness={
 "type": "vec2",
 "value": Vector2(0, 0)
@@ -58,55 +51,7 @@ tree_lod={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
-leaf_translucency={
-"type": "float",
-"value": 0.0
-}
-cloud_layers={
-"type": "vec4",
-"value": Vector4(0, 0, 0, 0)
-}
-sky_mood={
-"type": "vec4",
-"value": Vector4(1, 1, 1, 0)
-}
-sun_glow={
-"type": "vec4",
-"value": Vector4(0, 0, 0, 0)
-}
-sun_dir_world={
-"type": "vec3",
-"value": Vector3(0, 1, 0)
-}
-night_sky={
-"type": "vec4",
-"value": Vector4(0, -1, 0, 0.5)
-}
-star_rotation={
-"type": "mat3",
-"value": Basis(1, 0, 0, 0, 1, 0, 0, 0, 1)
-}
-sky_extra={
-"type": "vec4",
-"value": Vector4(0, 1, 1, 1)
-}
 wind={
-"type": "vec4",
-"value": Vector4(0, 0, 0, 0)
-}
-sun_true={
-"type": "vec4",
-"value": Vector4(0, 1, 0, 45)
-}
-caustic_light={
-"type": "float",
-"value": 1.0
-}
-aurora={
-"type": "float",
-"value": 0.0
-}
-cloud_types={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
@@ -114,35 +59,11 @@ wind_field={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
-weather_frame={
-"type": "vec4",
-"value": Vector4(0, 0, 0, 0)
-}
-weather_map={
-"type": "sampler2D",
-"value": ""
-}
-rain_now={
-"type": "vec4",
-"value": Vector4(0, 0, 0, 0)
-}
-wind_map_frame={
-"type": "vec4",
-"value": Vector4(0, 0, 0, 0)
-}
 wind_map={
 "type": "sampler2D",
 "value": ""
 }
-air_map={
-"type": "sampler2D",
-"value": ""
-}
-rain_cover={
-"type": "sampler2D",
-"value": ""
-}
-air_frame={
+wind_map_frame={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
@@ -154,71 +75,71 @@ lava_frame={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
-ray_temporal={
-"type": "float",
-"value": 0.0
-}
-wind_waves={
-"type": "float",
-"value": 1.0
-}
-cloud_region={
-"type": "float",
-"value": 0.0
-}
 terrain_fold={
 "type": "vec2",
 "value": Vector2(0, 0)
 }
-cloud_sea={
+viewer={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+sun_direction={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
+wind_time={
 "type": "float",
 "value": 0.0
 }
-cloud_air={
-"type": "vec4",
-"value": Vector4(0, 0, 0, 0)
+cloud_offset={
+"type": "vec2",
+"value": Vector2(0, 0)
 }
-lightning={
-"type": "vec4",
-"value": Vector4(0, 0, 0, 0)
-}
-cloud_lens={
-"type": "vec4",
-"value": Vector4(0, 0, 0, 0)
-}
-relief_frame={
-"type": "vec4",
-"value": Vector4(0, 0, 0, 0)
-}
-cloud_front={
-"type": "vec4",
-"value": Vector4(1, 0, 0, 0)
-}
-cloud_more={
-"type": "vec4",
-"value": Vector4(0, 0, 0, 1500)
-}
-cloud_v2={
+cloud_cover={
 "type": "float",
-"value": 0.0
+"value": 0.45
 }
-cloud_light={
-"type": "vec4",
-"value": Vector4(1, 1, 1, 1)
+cloud_base={
+"type": "float",
+"value": 1500.0
 }
-cloud_light_dir={
-"type": "vec4",
-"value": Vector4(0, 1, 0, 0)
+cloud_here={
+"type": "float",
+"value": 1.0
 }
-cloud_fog={
+cloud_map={
+"type": "sampler2D",
+"value": ""
+}
+world_origin={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
+water_surface={
+"type": "float",
+"value": -100000.0
+}
+water_light={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+sea_state={
+"type": "float",
+"value": 1.0
+}
+swell_phase={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
-cloud_fog2={
+ripple_near={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
-cloud_dev={
-"type": "vec4",
-"value": Vector4(1, 0, 0, 0)
+ripple_far={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
+gust_travel={
+"type": "vec2",
+"value": Vector2(0, 0)
 }

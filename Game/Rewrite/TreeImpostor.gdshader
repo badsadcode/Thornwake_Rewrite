@@ -5,7 +5,7 @@
 // Each instance is the same tree as the 3D one (position, rotation, scale; species in INSTANCE_CUSTOM.r), so the
 // hand-over from the 3D ring to the impostor ring keeps every tree where it was.
 shader_type spatial;
-render_mode skip_vertex_transform, cull_disabled, diffuse_burley, specular_disabled;
+render_mode skip_vertex_transform, cull_disabled;
 
 uniform sampler2DArray albedo_frames : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2DArray normal_frames : filter_linear_mipmap, repeat_disable;
@@ -16,10 +16,8 @@ uniform int views = 8;
 uniform float shade = 0.86;
 uniform bool vary = false; // the plant library: each tree its own shade, as its model (TreeFade.gdshaderinc)
 varying flat vec3 variation;
-global uniform float leaf_translucency;
-global uniform vec4 sun_glow;
-global uniform vec3 sun_dir_world;
 global uniform vec4 wind;
+#include "res://Game/Rewrite/Common.gdshaderinc"
 #define TREE_NO_LOD_ROLE // (no detailed ↔ lighter hand-over here: no instance uniform)
 #include "res://Game/Rewrite/TreeFade.gdshaderinc"
 
@@ -49,7 +47,7 @@ void vertex() {
 	// In the sun's shadow pass (an orthographic view) the card faces the sun itself, every one the same way: facing the
 	// shadow camera's position — which moves from split to split — they turned all ways, some edge-on (no shadow), so the
 	// shadows pointed different ways (D279, Tom).
-	if (PROJECTION_MATRIX[3][3] > 0.5) to_camera = sun_dir_world * 1000.0;
+	if (PROJECTION_MATRIX[3][3] > 0.5) to_camera = sun_direction * 1000.0;
 	vec3 view_dir = normalize(to_camera);
 	// The camera's direction seen from the tree (its own rotation removed) picks the two nearest side views.
 	float phi = atan(to_camera.x, to_camera.z);
@@ -73,7 +71,7 @@ void vertex() {
 	vec3 world = centre + right * VERTEX.x * size + up * (VERTEX.y - 0.5) * size;
 	// Sway: the whole crown leans downwind, more toward the top.
 	float h = clamp(VERTEX.y, 0.0, 1.0);
-	float phase = origin.x * 0.13 + origin.z * 0.17;
+	float phase = dot(mod(origin.xz + world_origin, 1024.0), vec2(0.13, 0.17));
 	world += vec3(wind.x, 0.0, wind.z) * h * h * size * 0.012 * (0.4 + wind.y) * (0.75 + 0.25 * sin(TIME * 0.9 + phase));
 	card_world = world;
 	VERTEX = (VIEW_MATRIX * vec4(world, 1.0)).xyz;
@@ -118,9 +116,10 @@ void fragment() {
 	vec3 colour = albedo.rgb * shade * variation;
 	ALBEDO = colour;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_world, 0.0)).xyz);
-	ROUGHNESS = 0.93;
-	BACKLIGHT = colour * vec3(0.9, 1.08, 0.55) * leaf_translucency;
-	vec3 view_ray = normalize(card_world - CAMERA_POSITION_WORLD);
-	float forward = pow(clamp(dot(view_ray, sun_dir_world), 0.0, 1.0), 5.0);
-	EMISSION += colour * vec3(0.95, 1.1, 0.5) * sun_glow.rgb * forward * leaf_translucency * 0.32;
+	ROUGHNESS = 0.62;
+	SPECULAR = 0.05;
 }
+
+#define LIT_WORLD card_world
+#define LIT_LEAF 1.0
+#include "res://Game/Rewrite/Light.gdshaderinc"

@@ -7,13 +7,12 @@
 //   ramp never reached COLOR here, so build 126's puffs stayed whole and vanished at once).
 // * At dusk and night its underside glows dull red from the lava below, strongest as a puff leaves the lake, dimming up
 //   the column. Soft where it meets the ground.
-// Build 126's plume: VolcanoSmokeBuild126.gdshader.
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_lambert, specular_disabled;
 
 uniform sampler2D puff : source_color, filter_linear_mipmap;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
-global uniform vec4 sun_true; // w: the real sun's elevation in degrees (sun_dir_world follows the moon at night)
+uniform float dark = 0.0; // 0 day … 1 night
 uniform float glow = 0.55;
 
 varying float age;  // 0 … 1 through the puff's life (the particles give a fraction, not seconds)
@@ -63,6 +62,5 @@ void fragment() {
 	// outshines it, and left on it tinted the white plume orange. Red underneath, dimming up the column, gone by three
 	// quarters of a puff's life: a fifth, as first meant in D258, left the night plume almost unseen.)
 	float base = pow(1.0 - smoothstep(0.0, 0.75, age), 1.5) * mix(0.6, 1.0, 0.5 - 0.5 * NORMAL.y);
-	float night = 1.0 - smoothstep(-4.0, 10.0, sun_true.w);
-	EMISSION = vec3(0.85, 0.22, 0.07) * glow * base * night * t.a * smoothstep(0.0, 0.05, age);
+	EMISSION = vec3(0.85, 0.22, 0.07) * glow * base * dark * t.a * smoothstep(0.0, 0.05, age);
 }

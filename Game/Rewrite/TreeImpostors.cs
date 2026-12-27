@@ -135,7 +135,7 @@ public sealed class TreeImpostors
         Material.SetShaderParameter("normal_frames", normalArray);
         Material.SetShaderParameter("species_size", _sizes);
         Material.SetShaderParameter("views", Views);
-        Material.SetShaderParameter("vary", PlantLibrary.Active);
+        Material.SetShaderParameter("vary", true);
         if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--impostor-dump=")) is { } dump)
         {
             string dir = dump[16..];

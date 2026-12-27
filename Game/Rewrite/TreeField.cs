@@ -71,7 +71,6 @@ public sealed partial class TreeField : Node3D
         public Vector3 Centre;
         public List<(int Species, int Lod, int Part, float[] Buffer, int Count)> Batches = new();
         public float[]? Impostors;
-        public float[]? ShadowCards; // (D304: fine cells, a shadow card per tree)
         public int ImpostorCount;
         public long Trees;
     }
@@ -83,18 +82,19 @@ public sealed partial class TreeField : Node3D
         Name = "TreeField";
     }
 
-    public static bool Enabled => GameSettings.TreeImpostors.Index > 0;
+    /// <summary>How far trees are drawn as pictures of themselves (m).</summary>
+    public const float Pictures = 1600;
 
-    /// <summary>Ranges from the settings: 3D trees 400 m × 2^(Detailed trees), impostors 800 m × 2^(Tree impostors).</summary>
+    /// <summary>Ranges from the settings: 3D trees 400 m × 2^(Detailed trees), then pictures.</summary>
     public void ReadSettings()
     {
         DetailRange = 400f * (1 << GameSettings.TreeDistance.Index);
         // (the library's trees hand over sooner: their pictures match the last model from ~250 m on)
-        if (PlantLibrary.Active) DetailRange = Math.Max(240, DetailRange * .4f);
-        ImpostorRange = Math.Max(DetailRange, 800f * (1 << GameSettings.TreeImpostors.Index));
+        DetailRange = Math.Max(240, DetailRange * .4f);
+        ImpostorRange = Math.Max(DetailRange, Pictures);
         NearRange = Math.Min(GameSettings.TreeFullDetail.F, DetailRange * .5f);
-        RenderingServer.GlobalShaderParameterSet("tree_ranges", Enabled ? new Vector4(DetailRange, ImpostorRange, Fade, 1) : Vector4.Zero);
-        RenderingServer.GlobalShaderParameterSet("tree_lod", Enabled ? new Vector4(NearRange, LodBand, 0, 0) : Vector4.Zero);
+        RenderingServer.GlobalShaderParameterSet("tree_ranges", new Vector4(DetailRange, ImpostorRange, Fade, 1));
+        RenderingServer.GlobalShaderParameterSet("tree_lod", new Vector4(NearRange, LodBand, 0, 0));
     }
 
     public override void _ExitTree() { _plants?.Dispose(); _plants = null; }
@@ -108,7 +108,6 @@ public sealed partial class TreeField : Node3D
         for (int s = 0; s < Vegetation.Species.Length; s++)
             foreach (int lod in new[] { 1, 2 })
                 _parts[(s, lod)] = _catalog.PartsOf(s, lod).ToArray();
-        if (!PlantLibrary.Active || !Enabled) return;
         _plants = new PlantField(GetWorld3D().Scenario, _impostors);
         _plants.Rebase(originX, originZ);
         if (!_plants.Complete) { GD.PushWarning("Plant library: a tree slot has no model; drawing the trees in the old cells"); _plants.Dispose(); _plants = null; }
@@ -130,7 +129,6 @@ public sealed partial class TreeField : Node3D
         _desired.Clear();
         _plants?.Dispose(); _plants = null;
         Instances3D = ImpostorInstances = 0;
-        if (!Enabled) { RenderingServer.GlobalShaderParameterSet("tree_ranges", Vector4.Zero); RenderingServer.GlobalShaderParameterSet("tree_lod", Vector4.Zero); }
     }
 
     public void Rebase(double originX, double originZ)
@@ -169,7 +167,7 @@ public sealed partial class TreeField : Node3D
     public void Update(double px, double pz)
     {
         FrameCommitMs = 0;
-        if (_sampler == null || !Enabled || !_impostors.Ready) return;
+        if (_sampler == null || !_impostors.Ready) return;
         // Wanted cells: near cells where any part is within the 3D range, far cells where any part is within the
         // impostor range and some part beyond the 3D range.
         _desired.Clear();
@@ -296,17 +294,6 @@ public sealed partial class TreeField : Node3D
                     }
                 }
             }
-            // D304: the 3D trees' shadows beyond the near ring from sun-facing cards (the impostor's picture, flagged as a
-            // shadow card) instead of their models — 2 triangles a tree in the shadow maps instead of hundreds.
-            if (GameSettings.FarTreeShadows.Index == 1 && trees.Count > 0)
-            {
-                data.ShadowCards = new float[trees.Count * 16];
-                for (int i = 0; i < trees.Count; i++)
-                {
-                    MultiMeshFill.Put(data.ShadowCards, i * 16, trees[i].Transform.Translated(offset));
-                    MultiMeshFill.Put(data.ShadowCards, i * 16 + 12, new Color(trees[i].Species, 1, 0, 0));
-                }
-            }
         }
         else
         {
@@ -346,52 +333,21 @@ public sealed partial class TreeField : Node3D
             multi.InstanceCount = count;
             multi.Buffer = buffer;
             var mmi = new MultiMeshInstance3D { Multimesh = multi, Layers = lod == 1 ? RenderLayers.TreesNear : RenderLayers.TreesFar };
-            bool detailedShadows = GameSettings.TreeShadows.Index == 1;
             if (lod == 1)
             {
-                mmi.CastShadow = shadows && detailedShadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
+                mmi.CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
                 mmi.VisibilityRangeEnd = NearRange + LodBand + lodPad; // (the shaders dither the hand-over: tree_lod)
             }
             else
             {
                 // (the lighter model beyond the near ring casts its own shadow when the shadows reach that far — D279, Tom: "the
                 // shadow distance ... for the trees ... is still really low": only the near ring, 110 m, cast any)
-                // (D304: by the setting from its model, as build 142; from a sun-facing card, added below; or not at all)
-                mmi.CastShadow = shadows && GameSettings.ShadowDistance.Index > 0 && GameSettings.FarTreeShadows.Index == 0
+                mmi.CastShadow = shadows && GameSettings.ShadowDistance.Index > 0
                     ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
                 if (data.Near) mmi.VisibilityRangeBegin = Math.Max(0, NearRange - LodBand - lodPad);
                 mmi.VisibilityRangeEnd = DetailRange + Fade + diagonal; // beyond: impostors (the shader fades the edge)
-                if (data.Near && shadows && !detailedShadows)
-                {
-                    // Simplified tree shadows: the near trees' shadows come from this lighter model of the same trees
-                    // (shadow only), while the detailed model is what the camera sees. Its own copy of the instances,
-                    // with role 1: the shadow leaves the band like the detailed model, not takes it like this model.
-                    var twin = (float[])buffer.Clone();
-                    for (int i = 0; i < count; i++) twin[i * Stride + 12] = 1;
-                    var shadowMulti = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = mesh };
-                    shadowMulti.InstanceCount = count;
-                    shadowMulti.Buffer = twin;
-                    node.AddChild(new MultiMeshInstance3D
-                    {
-                        Multimesh = shadowMulti, Layers = RenderLayers.TreesNear, CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly,
-                        VisibilityRangeEnd = NearRange + LodBand, // (not padded: shadows end by cell as before; padded cost ~3 fps)
-                    });
-                }
             }
             node.AddChild(mmi);
-        }
-        if (data.ShadowCards != null && shadows && GameSettings.ShadowDistance.Index > 0)
-        {
-            var cards = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = _impostors.Quad };
-            cards.InstanceCount = data.ShadowCards.Length / 16;
-            cards.Buffer = data.ShadowCards;
-            node.AddChild(new MultiMeshInstance3D
-            {
-                Multimesh = cards, MaterialOverride = _impostors.Material, CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly,
-                Layers = RenderLayers.TreesFar,
-                // (a near cell: from where the near trees' own shadow ends — detailed, or the simplified twin's range)
-                VisibilityRangeBegin = data.Near ? NearRange + LodBand : 0, VisibilityRangeEnd = DetailRange + Fade + diagonal,
-            });
         }
         if (data.Impostors != null && data.ImpostorCount > 0)
         {

@@ -207,8 +207,8 @@ public partial class WorldLab
                 TestStrike(d, ahead: false);
             }
         }
-        // The classic model has no Lightning of its own: a test strike made one; step it with no storm cells.
-        bool simulated = GameSettings.WeatherModel.Index == 1 && GameSettings.WeatherOn.On;
+        // With the weather off there is no Lightning: a test strike made one; step it with no storm cells.
+        bool simulated = GameSettings.WeatherOn.On;
         // (the rain test brings the rain sound too: it lives in the Lightning node, which the weather off has none of)
         if (_shotRainHere >= 0) EnsureTestLightning();
         if (_lightning != null) { _lightning.Shelter = _atmosphere.Sheltered; _lightning.LeafDrip = _atmosphere.LeafDrip; }
@@ -218,6 +218,6 @@ public partial class WorldLab
         if (_weatherTestInfo != null && _menu.Visible)
             _weatherTestInfo.Text = string.Create(CultureInfo.InvariantCulture,
                 $"Now: rain {_atmosphere.Precipitation:0.00} ({RainName(_atmosphere.Precipitation)}{(_atmosphere.Snowing ? ", snow" : "")}) · wind {_atmosphere.Wind.Speed:0.0} m/s from {_atmosphere.Wind.Compass()} · " +
-                $"weather model {(simulated ? "simulated" : GameSettings.WeatherOn.On ? "classic" : "off")}{(_testRain || _testWind || _testStorm ? " · tests on" : "")}");
+                $"weather {(simulated ? "on" : "off")}{(_testRain || _testWind || _testStorm ? " · tests on" : "")}");
     }
 }

@@ -257,7 +257,6 @@ void fragment() {
         _flash.Visible = flash > .01f;
         _flash.LightEnergy = flash;
         if (flash > .01f) _flash.Basis = Basis.LookingAt(flashDir, Mathf.Abs(flashDir.Y) > .99f ? Vector3.Forward : Vector3.Up);
-        RenderingServer.GlobalShaderParameterSet("lightning", new Vector4(skyDir.X, skyDir.Y, skyGlow, skyDist));
     }
 
     private void Ribbon(Vector3 a, Vector3 b, float width, float alpha, Vector3 camera)

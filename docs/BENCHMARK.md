@@ -11,7 +11,7 @@ scenes, profiles and test suites: `Content/benchmarks.json`.
   `Thornwake.exe -- --bench=standard --bench-profile=high --window=1920x1080`
   * `--bench=<suite>`: `standard` (all scenes, ~15 min), `quick` (forest + flight, ~5 min), `trees` (tree range
     A/B: forest and lake with detailed trees 800 m, 1.6, 3.2 and 6.4 km), `treedetail` (forest and lake with
-    full-detail trees 80 / 140 / 220 m × tree shadows simplified / detailed, ~10 min).
+    full-detail trees 80 / 140 / 220 m).
   * `--bench-profile=<id>`: `low`, `medium` (game defaults), `high`, `ultra` (Tom's dense-forest settings) or
     `current` (your own settings; the default).
   * `--bench-out=<folder>`: where the results go (default: the `bench` folder in the game's user folder).
@@ -53,8 +53,7 @@ Per scene (results.json, summary.txt, and `frames-NN-scene.csv` with every frame
 every pass including shadows (far 3D trees, all 3D trees, impostors, tree cards, grass and plants, rocks and props,
 everything); then the shadows of each kind alone (trees, rocks, plants, terrain), the soft shadow filter and the
 shadow distance (build 43; build 42 hid kinds from the camera only, their shadows stayed); and each costly
-effect that is on is switched off for 4 s (shadows, volumetric clouds, volumetric fog, screen-space reflections, water
-reflections, SSAO, SSIL, sun shafts, light beams, ground fog, anti-aliasing). The report lists how many GPU and frame
+effect that is on is switched off for 4 s (shadows, volumetric fog, anti-aliasing). The report lists how many GPU and frame
 milliseconds each one saved. Object kinds sit on their own render layers, so hiding them is instant (no rebuild);
 effects that would need a terrain rebuild are not toggled.
 
@@ -83,23 +82,9 @@ dawn, beside the lake, coast at dusk, and a flight over a mountain ridge through
 * Scene options in `benchmarks.json`: `"world": "patch32"` (a world from `worlds`), `"move"`, `"settings"` (e.g.
   cloud cover for this scene only, applied after the frozen conditions).
 * `--bench=atmosphere --bench-scenes=atmo-forest-noon,atmo-lake` runs only some scenes (also from the menu's suite).
-* **A/B stills** (on in the `atmosphere` suite for M1: build 47's light vs light model 1): `--bench-compare=fx.light_model=0,1`
-  (or `"compare": "fx.light_model=0,1"` in a suite) takes every
-  still once per value, `captures/NN-scene-KK-light_model-0.jpg` and `…-1.jpg`: the same frame, the move and the clock
-  paused while it renders 8 frames per value (TAA and fog history settle), then the setting goes back.
-  `--bench-stills=N` changes the number of stills per scene; `--bench-settle=S` how long a scene may take to load
-  (default 900 s, 1800 s for captures). Each A/B still logs the light state (`BENCH still …`).
-* **Artefact shots (suite `artefacts`)**: fixed shots of the tracked artefacts — far water against the sky (sea and
-  lake), glare around a low sun, sun shafts into the forest, sky seams (looking up into broken cloud, turning). Scene
-  option `"face": "sun"` / `"sea"` turns the camera toward the sun or the most open water when the shot starts.
-* **Forest rays (suite `rays`, M2)**: forest shafts facing the sun, forest walk and forest noon, every still with
-  *Forest rays* build 47 / A / B (`…-forest_rays-0.jpg`, `-1`, `-2`).
-* **Forest rays at sunrise (suite `rays2`, M2, D143)**: first person facing the sun and turning, 05:24 with light mist
-  (target: Unity HDRP's rays). Compare with `--bench-compare=fx.forest_rays=1,3` (A / A2). Scene option
-  `"mist": [amount]` or `[amount, 1]` forces mist as `--mist` does. `--ray-dev=size=160,depth=128,length=80,...`
-  (developer tool) overrides the fog grid and the forest air's tuning (keys in `Atmosphere.RayDev`).
-* `--ray-spot=x,z,azimuth[,elevation[,radius]]` (developer tool): dense level forest with the land toward a low sun
-  below it (so the sun shines between the trunks, not from behind a hill).
+* **Stills, more or fewer**: `--bench-stills=N` changes the number of stills per scene; `--bench-settle=S` how long a scene may take
+  to load (default 900 s, 1800 s for captures). `--bench-compare=setting=value,value` takes every still once per value.
+* Suite `clouds`: stills of clouds, and what they cost. Suite `rebuild`: the scenes D310 and D312 were measured on.
 * `--clear-spot=x,z` (developer tool): the nearest small clearing in dense forest (no tree within 9.5 m), so a capture
   camera circling behind the player stays out of the crowns.
 * Sites were found with `--find-sites` (developer tool: nearest dense forest, swamp, taiga, desert, plains, ridge and

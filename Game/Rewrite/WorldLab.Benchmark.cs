@@ -40,10 +40,6 @@ public partial class WorldLab
         /// <summary>Turn the camera at the start of the measurement: "sun" (toward the sun's azimuth, for glare and sun
         /// shafts) or "sea" (toward the most open water within 2 km, for the horizon); the view's pitch is kept.</summary>
         public string? Face { get; init; }
-        /// <summary>Mist forced for this scene, [amount] or [amount, 1] (a bank everywhere), as <c>--mist</c> (M2 rays).</summary>
-        public double[]? Mist { get; init; }
-        /// <summary>Cloud types forced for this scene, [cumulus, storm, mackerel, lens] 0..1 each, as <c>--clouds</c> (M3).</summary>
-        public double[]? Clouds { get; init; }
     }
 
     private sealed record BenchJob(BenchScenario Scene, Dictionary<string, double> Variant, string Label);
@@ -161,8 +157,6 @@ public partial class WorldLab
         {
             Move = o["move"]?.GetValue<string>(),
             Face = o["face"]?.GetValue<string>(),
-            Mist = D("mist"),
-            Clouds = D("clouds"),
             Settings = o["settings"]?.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<double>()) ?? new(),
             World = o["world"] is { } w ? config["worlds"]?[w.GetValue<string>()]?.AsObject() ?? throw new ArgumentException($"no benchmark world '{w}'") : null,
         };
@@ -242,7 +236,6 @@ public partial class WorldLab
                 else if (scene.View is { Length: 3 } v) { _yaw = v[0]; _pitch = v[1]; _zoom = v[2]; }
                 _arm.SpringLength = _zoom;
                 _pendingHour = scene.Hour;
-                BenchMist(scene);
                 run.Distance = 0;
                 Next(BenchStage.Settle);
                 break;
@@ -348,35 +341,6 @@ public partial class WorldLab
         void Next(BenchStage stage) { run.Stage = stage; run.StageTime = 0; run.StableTime = 0; }
     }
 
-    private (float? Amount, bool Bank)? _benchMistWas;
-
-    /// <summary>A scene's forced mist (null: back to what it was before the first scene that forced one, e.g. --mist).</summary>
-    private bool _benchCloudsSet;
-    private Vector4? _benchCloudsWas;
-
-    private void BenchMist(BenchScenario? scene)
-    {
-        // (the scene's forced cloud types too, put back like the mist)
-        if (scene?.Clouds is { Length: 4 } c)
-        {
-            if (!_benchCloudsSet) { _benchCloudsWas = _atmosphere.ForceClouds; _benchCloudsSet = true; }
-            _atmosphere.ForceClouds = new Vector4((float)c[0], (float)c[1], (float)c[2], (float)c[3]);
-        }
-        else if (_benchCloudsSet) { _atmosphere.ForceClouds = _benchCloudsWas; _benchCloudsSet = false; }
-        if (scene?.Mist is { Length: > 0 } m)
-        {
-            _benchMistWas ??= (_atmosphere.MistOverride, _atmosphere.MistBankEverywhere);
-            _atmosphere.MistOverride = (float)m[0];
-            _atmosphere.MistBankEverywhere = m.Length > 1 && m[1] > 0;
-        }
-        else if (_benchMistWas is var (amount, bank))
-        {
-            _atmosphere.MistOverride = amount;
-            _atmosphere.MistBankEverywhere = bank;
-            _benchMistWas = null;
-        }
-    }
-
     /// <summary>A scene's "face": the yaw toward the sun or the open sea (camera forward at yaw θ is (−sin θ, −cos θ)).</summary>
     private void BenchFace(BenchScenario scene)
     {
@@ -420,7 +384,7 @@ public partial class WorldLab
         if (run.CompareWait > 0) { run.CompareWait--; return; }
         string tag = run.CompareKey![(run.CompareKey.LastIndexOf('.') + 1)..] + "-" + value.ToString(CultureInfo.InvariantCulture);
         BenchSaveStill(run, $"{run.Index + 1:00}-{scene.Id}-{run.StillsTaken:00}-{tag}.jpg");
-        GD.Print($"BENCH still {scene.Id} {run.StillsTaken} {run.CompareKey}={value}: {_atmosphere.LightInfo}");
+        GD.Print($"BENCH still {scene.Id} {run.StillsTaken} {run.CompareKey}={value}");
         run.CompareArmed = false;
         if (++run.CompareStep < run.CompareValues.Length) return;
         setting.Value = run.CompareWas;
@@ -661,9 +625,7 @@ public partial class WorldLab
         if (GameSettings.Shadows.Index >= 2) list.Add(new("shadow distance (90 m instead of the setting's)", 0, null, 0, Special: "shadow-90"));
         (string Name, string Key, double Off)[] effects =
         {
-            ("all shadows", "fx.shadows", 0), ("volumetric clouds (flat clouds instead)", "sky.cloud_quality", 0), ("volumetric fog", "fx.volumetric_fog", 0),
-            ("screen-space reflections", "fx.ssr", 0), ("water reflections (low)", "fx.water_reflections", 0), ("SSAO", "fx.ssao", 0),
-            ("SSIL", "fx.ssil", 0), ("sun shafts", "fx.sun_shafts", 0), ("light beams", "fx.light_beams", 0), ("ground fog", "fx.ground_fog", 0),
+            ("all shadows", "fx.shadows", 0),
             ("anti-aliasing", "perf.aa", 0),
         };
         foreach (var (name, key, off) in effects)
@@ -743,7 +705,6 @@ public partial class WorldLab
         _benchAblationRestore.Clear();
         foreach (var s in GameSettings.All) if (run.Saved.TryGetValue(s.Key, out double v)) s.Value = v;
         GameSettings.SaveSuspended = false;
-        BenchMist(null);
         RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), false);
         _benchLabel.Visible = false;
         if (run.Capture) { _showHud = run.HudWas; _hud.Visible = _showHud; _help.Visible = true; _needsLabel.GetParent<CanvasLayer>().Visible = true; }

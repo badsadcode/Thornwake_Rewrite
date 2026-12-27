@@ -202,51 +202,6 @@ public static partial class GroundCover
 
     private static float Unit(ulong h, int shift) => (float)Hashing.Unit(Hashing.Mix(h + (ulong)shift));
 
-    /// <summary>Grass tufts (level 0 only): dense in meadows, thin in forest, none on rock, sand or in water.</summary>
-    public static List<Transform3D> Grass(TileKey key, in Grid grid, double sea, ulong seed, double amount = 1)
-    {
-        var result = new List<Transform3D>();
-        var g = grid;
-        // Default amount 1: ~1.3 tufts per m² in meadows (cell 0.88 m); the cell shrinks as the amount grows.
-        Cells(key, 1.25 / Math.Sqrt(2 * amount), seed ^ 0x6A55UL, (x, z, h) =>
-        {
-            if (!g.At(x, z, out float height, out float up, out float forest, out bool wet) || wet || g.Edited(x, z)) return;
-            if (up < .82f || height - sea < 1.6) return;
-            float alpine = g.Alpine(height, sea);
-            float plants = g.Plants(x, z); // biome plant cover, squared: sparse biomes (desert, ash, tundra) get only odd tufts
-            float density = (1 - .65f * forest) * (1 - alpine) * (float)DetMath.Smooth((up - .82) / .08) * plants * plants;
-            if (Unit(h, 1) > density * .9f) return;
-            float scale = .7f + .8f * Unit(h, 2);
-            result.Add(new Transform3D(new Basis(Vector3.Up, Unit(h, 3) * Mathf.Tau).Scaled(Vector3.One * scale), new Vector3((float)x, height - .02f, (float)z)));
-        });
-        return result;
-    }
-
-    /// <summary>
-    /// Reeds along river, lake and wetland pool banks (level 0): tall tufts in clumps from ~0.5 m above the waterline
-    /// into ~0.3 m deep water, densest at the waterline. Not on sea shores (beaches).
-    /// </summary>
-    public static List<Transform3D> Reeds(TileKey key, in Grid grid, double sea, ulong seed, double amount = 1)
-    {
-        var result = new List<Transform3D>();
-        var g = grid;
-        Cells(key, .55 / Math.Sqrt(Math.Max(.2, amount)), seed ^ 0x2EEDUL, (x, z, h) =>
-        {
-            float shore = g.ShoreAt(x, z);
-            if (shore < .22f || shore > .66f || g.Edited(x, z)) return;
-            if (!g.At(x, z, out float height, out float up, out _, out _) || up < .8f || height - sea < 1.2) return;
-            // Clumps: ~45 % of 5 m patches carry reeds; wetland pools (swamp, marsh, fen) are lined with them.
-            ulong patch = Hashing.Lattice((long)Math.Floor((x + key.MinX) / 5), (long)Math.Floor((z + key.MinZ) / 5), seed ^ 0x9A7CUL);
-            if (Hashing.Unit(patch) > .45 + .5 * Math.Min(1, g.Wetness(x, z))) return;
-            float closeness = 1 - Math.Abs(shore - .47f) / .22f;
-            if (Unit(h, 1) > closeness * .85f) return;
-            float tall = 2.1f + 1.3f * Unit(h, 2), wide = .55f + .35f * Unit(h, 4);
-            var basis = new Basis(Vector3.Up, Unit(h, 3) * Mathf.Tau) * new Basis(Vector3.Right, (Unit(h, 5) - .5f) * .25f);
-            result.Add(new Transform3D(basis.Scaled(new Vector3(wide, tall, wide)), new Vector3((float)x, height - .05f, (float)z)));
-        });
-        return result;
-    }
-
     /// <summary>Stones (level 0), rocks (levels 0–1), boulders and outcrop clusters (levels 0–2).</summary>
     /// <param name="plants">Level 0: cards and small bushes on the tall cliffs' rocks go here (the tile's cliff dressing, D273).</param>
     public static List<RockInstance> Rocks(TileKey key, in Grid grid, double sea, ulong seed, double amount = 1, ObjectRemovals? removals = null,
@@ -303,8 +258,8 @@ public static partial class GroundCover
         // River stones (D286, Tom: "rivers also deserve some stones here and there sticking out, so the water flows around
         // it, makes foam"): in river water under 2.2 m deep, sized to the depth so 0.15–0.8 m stands out of the water, in
         // patches (riffles) about 60 m across, more in mountain streams and shallow water; none on a fall's face or a steep
-        // chute (the water there drops over 15 cm a metre). The water draws their wakes and foam (TileBuilder.ObstacleWakes).
-        if (key.Level <= 1 && GameSettings.RiverStones.Index == 1)
+        // chute (the water there drops over 15 cm a metre). The water draws foam round them (Water.gdshaderinc, around_rocks).
+        if (key.Level <= 1)
             Cells(key, 7, seed ^ 0x51ED5UL, (x, z, h) =>
             {
                 int i = (int)Math.Round(x / g.Spacing), j = (int)Math.Round(z / g.Spacing);
@@ -331,7 +286,7 @@ public static partial class GroundCover
         // Stones along steep river banks (D288, Tom: "Maybe the issue is jagged shore"): where a bank rises steeply out of a
         // river, the flat water meets a wall of grid triangles and the waterline zigzags along their edges (the foam ring drew
         // every tooth). Stones straddle the waterline there every few metres, as gorge streams have them, half in the water.
-        if (key.Level <= 1 && GameSettings.RiverStones.Index == 1)
+        if (key.Level <= 1)
             Cells(key, 3.5, seed ^ 0xBA4CUL, (x, z, h) =>
             {
                 if (!g.At(x, z, out float ground, out float up, out _, out _) || up > .9f) return;
@@ -489,7 +444,7 @@ public static partial class GroundCover
         // outside them. A group is one kind (from the outcrop's own noise, by the land's rock: columns where it is basalt or
         // mountain, slab stacks in sandstone and layered country, tors in granite and mossy country, tiered piles mixed in),
         // now and then another among them; 0.6–1.4 of their built size, seated in the ground.
-        if (key.Level <= 2 && GameSettings.RockFormations.Index == 1)
+        if (key.Level <= 2)
             Cells(key, 55, seed ^ 0xF0E3UL, (x, z, h) =>
             {
                 // (not on slopes over ~35°: set upright there, the downhill side stood on nothing)
@@ -519,19 +474,6 @@ public static partial class GroundCover
                 var fb = (lean * new Basis(Vector3.Up, Unit(h, 4) * Mathf.Tau)).Scaled(new Vector3(s, s, s));
                 result.Add(new RockInstance(Formation + (int)kind * RockKit.Variants + (int)(Unit(h, 5) * (RockKit.Variants - .001f)),
                     new Transform3D(fb, new Vector3((float)x, height - (.6f + 6f * (1 - up)) * s, (float)z)), g.RockTint(x, z)));
-            });
-        // Huge boulders, rare, on fairly open ground; erratics (D263): four times as many in the glacial biomes, out in the
-        // open (none in forest).
-        if (key.Level <= 2)
-            Cells(key, 140, seed ^ 0xB16BUL, (x, z, h) =>
-            {
-                if (!g.At(x, z, out float height, out float up, out float forest, out bool wet) || wet || up < .8f || height - sea < 1) return;
-                if (Unit(h, 1) > .22f * a0() * (1 + 3 * g.Props(x, z, 3) * (1 - Math.Min(1, forest * 2)))) return;
-                if (GameSettings.RockFormations.Index == 1) return; // (the rock kit's formations below instead, D277)
-                float size = 5 + 7 * Unit(h, 2) * Unit(h, 3);
-                var basis = new Basis(Vector3.Up, Unit(h, 4) * Mathf.Tau) * new Basis(Vector3.Right, (Unit(h, 5) - .5f) * .3f);
-                basis = basis.Scaled(new Vector3(size * (.9f + .4f * Unit(h, 6)), size * (.6f + .35f * Unit(h, 7)), size * (.9f + .4f * Unit(h, 8))));
-                result.Add(new RockInstance(BigBoulder, new Transform3D(basis, new Vector3((float)x, height - size * .25f, (float)z)), g.RockTint(x, z)));
             });
         // Scree (D263): rubble over the talus under walls — rocks and boulders of every size, thickest where most has fallen.
         if (key.Level <= 1)

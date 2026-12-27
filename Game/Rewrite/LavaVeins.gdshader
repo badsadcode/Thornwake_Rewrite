@@ -1,11 +1,11 @@
-// The veined lava (D260; setting Lava → "glowing", the default; "glowing (build 125)" is Lava.gdshader): our own look for the lava sheet, after what Tom liked in a
+// The veined lava (D260): our own look for the lava sheet, after what Tom liked in a
 // third-party shader he could not keep (D259) — melt laced with bright veins that churn as it flows, black crust rafts
 // riding on it at their own pace, the hot middle of a flow bright orange. Written afresh: ridged value noise, each octave
 // carried down the flow at its own speed (finer ones faster: the melt shears and churns), warped by a field that sways
-// in place (no drift one fixed way); two copies half a cycle apart cross-fade so the pattern never shears apart. The
-// sheet's swells, ragged edge, relief and far glow are Lava.gdshader's.
+// in place (no drift one fixed way); two copies half a cycle apart cross-fade so the pattern never shears apart. The sheet's
+// swells, ragged edge and relief are below.
 shader_type spatial;
-render_mode cull_back, diffuse_burley;
+render_mode cull_back;
 
 global uniform vec4 lava_frame; // xy: the volcano's middle in scene coordinates, w: 1 when there is lava to draw
 
@@ -44,7 +44,7 @@ float veins(vec2 p, vec2 drift) {
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	lp = w.xz - lava_frame.xy;
-	// Swells: broad, slow bulges carried down a flow, welling on the lake (as Lava.gdshader).
+	// Swells: broad, slow bulges carried down a flow, welling on the lake.
 	vec2 f = UV;
 	swell = vnoise(lp * 0.035 - f * TIME * 0.25) * 0.6 + vnoise(lp * 0.09 - f * TIME * 0.45 + 3.1) * 0.4;
 	VERTEX.y += (COLOR.r * 0.45 + COLOR.g * 0.12) * (swell - 0.35);
@@ -53,7 +53,7 @@ void vertex() {
 
 void fragment() {
 	if (lava_frame.w <= 0.0) discard;
-	// The ragged edge and the cooled, crusted margin (as Lava.gdshader).
+	// The ragged edge and the cooled, crusted margin.
 	float edge = COLOR.b + 0.3 * (vnoise(lp * 0.12) - 0.5) + 0.18 * (vnoise(lp * 0.6) - 0.5);
 	if (edge < 0.32) discard;
 	float rim = 1.0 - smoothstep(0.32, 0.5, edge);
@@ -102,7 +102,7 @@ void fragment() {
 	float far = smoothstep(600.0, 3000.0, dist);
 	vec3 hot = mix(vec3(0.6, 0.04, 0.003), vec3(1.0, 0.4, 0.06), smoothstep(0.25, 0.95, molten));
 	EMISSION = glow * (1.0 - far) + hot * max(molten, crust * 0.7) * 2.6 * far;
-	// Relief: the rafts stand up from the melt, with grain close by (as Lava.gdshader's crust).
+	// Relief: the rafts stand up from the melt, with grain close by.
 	if (dist < 500.0) {
 		float lh = raft * 0.7 - open * 0.15 + raft * (grain - 0.5) * 0.12 * near;
 		vec3 dpx = dFdx(VERTEX), dpy = dFdy(VERTEX);

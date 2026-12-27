@@ -1,4 +1,4 @@
-# Handoff — START HERE (2026-10-27, after build 114)
+# Handoff — START HERE (2026-12-27, after build 142)
 
 Written for the next conversation (the previous one ran out of context). Everything is on `main`, pushed.
 
@@ -9,10 +9,10 @@ Written for the next conversation (the previous one ran out of context). Everyth
   (a back sheet joined at the sides, spray along the sides and the lip). River currents pushing the player: a plan in
   `docs/WATER_REWORK_PLAN.md`, waiting for Tom. Tom: rivers first, then where kinds meet, lakes, the sea.
 * **Engine: Godot 4.8, .NET 10** since D307 (return point for 4.7.2: `bf48548`; export templates for 4.8 not installed yet).
-* **Salt & Timber's atmosphere** (D310, same branch): *Sky → Atmosphere*, off by default; about 25-50 % more fps on Tom's PC.
-* **Vegetation migration towards Salt & Timber** (D308, D309, `docs/VEGETATION_MIGRATION.md`; branch `claude/hello-5f0de9`, not yet
-  on `main`): *Tree models → plant library* (+10-18 % fps), and *Ground textures*, *Grass and plants*, *Look → Salt & Timber*. Defaults
-  unchanged: Tom decides. Next after performance, Tom: the building snapping of his Thornwake2A project.
+* **The look was rebuilt from scratch after Salt & Timber** (D312, branch `claude/hello-5f0de9`, not yet on `main`; return point
+  `53e83ac`): one sky, light, water, ground and set of plants; 43 settings; much faster. Everything below about looks, water styles,
+  mist, rays, cloud renderers and their settings is history. Next: Tom tries it; new weather sounds (his BadSFX tool); the building
+  snapping of his Thornwake2A project; stutter while flying.
 * **Since build 142** (on `main`): *Tree models* setting (D303: Tom's Light species packs in `Assets/Trees`, woodland pack
   still the default — lighter far away, much heavier inside dense forest, cause not found yet); performance measured and
   *Mid-distance tree shadows → sun-facing cards* (D304, +2.5 fps in forest). *Clouds in the sky → quarter resolution* (D305,
